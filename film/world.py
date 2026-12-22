@@ -116,12 +116,11 @@ def formation(s, lat, g):
     out = g.copy()
     on = (s > A.VIADUCT[1] - 20) & (s < A.BRIDGE[0] + 60)
     al = np.abs(lat)
-    # cutting slope 1:1 (soil) / embankment slope 1:1.5
+    # cutting slope 1:1.25 / embankment slope 1:1.5
     ex = np.maximum(al - half, 0)
     past = np.maximum(s - A.BRIDGE[0], 0.0)                  # beyond the abutment: a stone-pitched cone under the first span
     form_z = form_z - 4.6 * np.clip(past / 1.0, 0, 1)
-    tier = np.floor(ex / 10.0)                       # 1:1 slope, 2 m bench every 8 m of height
-    cut = form_z + tier * 8.0 + np.minimum(ex - tier * 10.0, 8.0)
+    cut = form_z + 0.8 * ex                          # plain slope here; film/slope.py puts the relief and the rock on it
     fill = form_z - np.hypot(np.maximum(al - half, 0), past) / 1.5
     target = np.where(g > form_z, np.minimum(g, cut), np.maximum(g, fill))
     # ditches at the cutting toe
@@ -178,8 +177,10 @@ def build_terrain(coll, mats):
     V = np.stack([PX, PY, G], -1).reshape(-1, 3)
     n = len(lats)
     faces = []
+    from . import slope as SL
     for i in range(len(ss) - 1):
         for j in range(n - 1):
+            if SL.covers(ss[i], ss[i + 1], lats[j], lats[j + 1]): continue       # the fine cutting mesh lies here
             a = i * n + j
             faces.append((a, a + n, a + n + 1, a + 1))       # wound so normals point up
     nlat = len(lats)
@@ -393,20 +394,6 @@ def terrain_material(tex, paddy_img):
     L(dk.outputs[0], pad.inputs["Factor"]); L(gbed.outputs["Result"], pad.inputs["A"])
     allc = nt.nodes.new("ShaderNodeMix"); allc.data_type = "RGBA"
     L(pz2.outputs[0], allc.inputs["Factor"]); L(rk.outputs["Result"], allc.inputs["A"]); L(pad.outputs["Result"], allc.inputs["B"])
-    # diamond lattice concrete frames (slope protection) on cut slopes: uses UV = (chainage, lateral)
-    uvn = nt.nodes.new("ShaderNodeUVMap")
-    usep = nt.nodes.new("ShaderNodeSeparateXYZ"); L(uvn.outputs[0], usep.inputs[0])
-    def diag(sign):
-        a = nt.nodes.new("ShaderNodeMath"); a.operation = "MULTIPLY_ADD"; a.inputs[1].default_value = sign
-        L(usep.outputs["Y"], a.inputs[0]); L(usep.outputs["X"], a.inputs[2])
-        b = nt.nodes.new("ShaderNodeMath"); b.operation = "PINGPONG"; b.inputs[1].default_value = 2.5; L(a.outputs[0], b.inputs[0])
-        c = nt.nodes.new("ShaderNodeMath"); c.operation = "LESS_THAN"; c.inputs[1].default_value = 0.25; L(b.outputs[0], c.inputs[0])
-        return c.outputs[0]
-    lat1, lat2 = diag(1.0), diag(-1.0)
-    latt = nt.nodes.new("ShaderNodeMath"); latt.operation = "MAXIMUM"; L(lat1, latt.inputs[0]); L(lat2, latt.inputs[1])
-    cm = nt.nodes.new("ShaderNodeAttribute"); cm.attribute_name = "cutmask"
-    lm = nt.nodes.new("ShaderNodeMath"); lm.operation = "MULTIPLY"; L(latt.outputs[0], lm.inputs[0])
-    lm.inputs[1].default_value = 0.0      # v3: the lattice is real geometry now (infra.build_cutting_details)
     cz = nt.nodes.new("ShaderNodeAttribute"); cz.attribute_name = "cutzone"
     hydro = nt.nodes.new("ShaderNodeMix"); hydro.data_type = "RGBA"; hydro.blend_type = "MULTIPLY"; hydro.inputs["Factor"].default_value = 1.0
     hydro.inputs["B"].default_value = (0.36, 0.56, 0.17, 1)                   # hydroseeded slope grass (v3: no pale scar in the sun)
@@ -421,19 +408,14 @@ def terrain_material(tex, paddy_img):
     L(gbw.outputs[0], hydro.inputs["A"])
     cutgrass = nt.nodes.new("ShaderNodeMix"); cutgrass.data_type = "RGBA"; L(cz.outputs["Fac"], cutgrass.inputs["Factor"])
     L(allc.outputs["Result"], cutgrass.inputs["A"]); L(hydro.outputs["Result"], cutgrass.inputs["B"])
-    fcon = nt.nodes.new("ShaderNodeMix"); fcon.data_type = "RGBA"; fcon.blend_type = "MULTIPLY"; fcon.inputs["Factor"].default_value = 1.0
-    fcon.inputs["B"].default_value = (0.62, 0.61, 0.58, 1)                  # weathered precast concrete beams
-    L(rock.outputs["Color"], fcon.inputs["A"])
-    frame_col = nt.nodes.new("ShaderNodeMix"); frame_col.data_type = "RGBA"; L(fcon.outputs["Result"], frame_col.inputs["B"])
-    L(lm.outputs[0], frame_col.inputs["Factor"]); L(cutgrass.outputs["Result"], frame_col.inputs["A"])
     p = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    L(frame_col.outputs["Result"], p.inputs["Base Color"]); p.inputs["Roughness"].default_value = 0.85
+    L(cutgrass.outputs["Result"], p.inputs["Base Color"]); p.inputs["Roughness"].default_value = 0.85
     nm = nt.nodes.new("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 0.6
     L(nor.outputs["Color"], nm.inputs["Color"])
-    # raised bunds between paddies + raised concrete lattice beams on the cut slopes (bump on top of the grass normal)
+    # raised bunds between paddies (bump on top of the grass normal)
     bh = nt.nodes.new("ShaderNodeMath"); bh.operation = "MULTIPLY"; L(dk.outputs[0], bh.inputs[0]); L(pz2.outputs[0], bh.inputs[1])
     bh2 = nt.nodes.new("ShaderNodeMath"); bh2.operation = "MULTIPLY_ADD"; bh2.inputs[1].default_value = 1.0
-    L(bh.outputs[0], bh2.inputs[0]); L(lm.outputs[0], bh2.inputs[2])
+    L(bh.outputs[0], bh2.inputs[0]); bh2.inputs[2].default_value = 0.0
     bbump = nt.nodes.new("ShaderNodeBump"); bbump.inputs["Strength"].default_value = 0.8; bbump.inputs["Distance"].default_value = 0.35
     hsum = nt.nodes.new("ShaderNodeMath"); hsum.operation = "ADD"; L(bh2.outputs[0], hsum.inputs[0]); L(relief, hsum.inputs[1])
     L(hsum.outputs[0], bbump.inputs["Height"]); L(nm.outputs[0], bbump.inputs["Normal"]); L(bbump.outputs[0], p.inputs["Normal"])

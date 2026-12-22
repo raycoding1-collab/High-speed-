@@ -183,12 +183,12 @@ def build(coll, assets, tex, log=print, detail=1.0, peaks_trees=5200.0):
 # ------------------------------------------------------------------ the ridge, cutting slopes
 def build_hills(coll, assets, lib, sight, log=print, scale=1.0):
     """Mixed wood on the massif (pine, fir-green broadleaf, bamboo), scrub and grass on the cutting slopes."""
-    from . import infra
+    from . import slope as SL
     from . import shots as SH
     from . import land as LD
     from . import river as RV
     rng = np.random.default_rng(11); strip, far = bpy.data.objects["TerrainCorridor"], bpy.data.objects["TerrainFar"]; S = SH.build_shots(); cams = {sh.name[:2]: np.asarray(sh.cam_fn(0.0), float) for sh in S if sh.cam_fn is not None}
-    mt = bpy.data.materials.get("CutGround") or LD.field_materials(assets)["cut"]; strip.data.materials[0] = mt
+    mt = bpy.data.materials.get("CutGround") or LD.field_materials(assets)["cut"]; strip.data.materials[0] = mt; ST = [strip] + SL.build(coll, mt)
     models, src = W.load_models(assets, {"shrub1": ("shrub_01", "shrub_01_h_LOD0", .62), "shrub2": ("shrub_02", "shrub_02_c_LOD0", 1.15), "shrub4": ("shrub_04", "shrub_04_d_LOD0", .50), "fern": ("fern_02", "fern_02_b", .7),
         "grass1": ("grass_medium_01", "grass_medium_01_large_a_LOD0", .30), "grass2": ("grass_medium_02", "grass_medium_02_d", .5), "grass3": ("grass_medium_01", "grass_medium_01_tall_a_LOD0", .55), "weed": ("weed_plant_02", "weed_plant_02_a_LOD0", .11)})
     shr = [models[k] for k in ("shrub1", "shrub2", "shrub4", "fern") if k in models]; gra = [models[k] for k in ("grass1", "grass2", "grass3", "weed") if k in models]
@@ -196,7 +196,7 @@ def build_hills(coll, assets, lib, sight, log=print, scale=1.0):
     def wood(p, n):
         s, l = A.nearest_s(p[:, 0], p[:, 1]); k = (n[:, 2] > .40) & (W.natural_ground(p[:, 0], p[:, 1]) > 6.5) & (np.abs(l) > np.where(s > A.BRIDGE[0] - 30, 15, 30)); return k & sight(p, 6.0)
     p = W.sample_surface([far], .030 * scale, rng, wood, max_n=150000, tri_filter=lambda c: (W.natural_ground(c[:, 0], c[:, 1]) > 6.5) & (line.query(c[:, :2])[0] < 1500))
-    q = W.sample_surface([strip], .045 * scale, rng, lambda p, n: wood(p, n) & (A.nearest_s(p[:, 0], p[:, 1])[0] > 3600), max_n=60000)
+    q = W.sample_surface(ST, .045 * scale, rng, lambda p, n: wood(p, n) & (A.nearest_s(p[:, 0], p[:, 1])[0] > 3600), max_n=60000)
     p = np.concatenate([p, q]); d = cxy.query(p[:, :2])[0]; f = fbm(p[:, 0] / 130, p[:, 1] / 130, 0, 3, 61); u = rng.random(len(p)); kind = np.where(f + .5 * (u - .5) > .12, 0, np.where(f + .5 * (u - .5) > -.22, 1, 2)); kind = np.where(u > .97, 3, kind); near = d < 330
     for k, key in enumerate(("pine", "camphor", "grove", "bamboo")):
         m = kind == k; sc = (.55, .95) if key != "camphor" else (.5, .85); P = p - [0, 0, .25]; FL.scatter(f"Hill_{key}", lib[key], P[m & near], coll, 3 + k, sc); FL.scatter(f"Hill_{key}_far", lib[key + "_m"], P[m & ~near], coll, 13 + k, sc)
@@ -205,14 +205,21 @@ def build_hills(coll, assets, lib, sight, log=print, scale=1.0):
         def g(p, n): s, l = A.nearest_s(p[:, 0], p[:, 1]); return (s > lo) & (s < hi) & (np.abs(l) > lm) & (n[:, 2] > up) & (RV.bank(p[:, 0], p[:, 1])[0] > 2)
         return g
     incut = lambda c: (cxy.query(c[:, :2])[0] < 48) & (np.hypot(c[:, 0], c[:, 1]) > 0)
-    P = W.sample_surface([strip], .15 * scale, rng, lambda p, n: slope(3750, 4660, 8.5)(p, n) & sight(p, 3.), max_n=90000, tri_filter=lambda c: cxy.query(c[:, :2])[0] < 90); FL.scatter("CutShrubs", shr, P, coll, 3, (.7, 1.5), tilt=.12); P2 = W.sample_surface([strip], .045 * scale, rng, lambda p, n: slope(3800, 4660, 17)(p, n) & sight(p, 6.), max_n=30000, tri_filter=lambda c: cxy.query(c[:, :2])[0] < 90); FL.scatter("CutBushes", lib["shrub"], P2, coll, 4, (.5, 1.2), tilt=.1)
+    clump = lambda p, sc, sd, lo=.12: np.clip(.55 + 1.5 * fbm(p[:, 0] / sc, p[:, 1] / sc, 0, 3, sd), lo, 1) > rng.random(len(p)); beside = lambda c: cxy.query(c[:, :2])[0] < 90
+    # an overgrown cutting: shrubs and ferns everywhere in clumps, bushes above them, small trees towards the crest
+    P = W.sample_surface(ST, .62 * scale, rng, lambda p, n: slope(3750, 4660, 8.6, .55)(p, n) & sight(p, 3.) & clump(p, 7, 81), max_n=60000, tri_filter=beside); FL.scatter("CutShrubs", shr, P, coll, 3, (.7, 1.7), tilt=.12)
+    P2 = W.sample_surface(ST, .15 * scale, rng, lambda p, n: slope(3800, 4660, 12.5, .5)(p, n) & sight(p, 6.) & clump(p, 11, 82), max_n=20000, tri_filter=beside); FL.scatter("CutBushes", lib["shrub"], P2, coll, 4, (.45, 1.15), tilt=.1)
+    P3 = W.sample_surface(ST, .034 * scale, rng, lambda p, n: slope(3800, 4660, 18.5, .5)(p, n) & sight(p, 8.) & clump(p, 16, 83), max_n=6000, tri_filter=beside); u = rng.random(len(P3)); P3 = P3 - [0, 0, .2]
+    FL.scatter("CutTreesA", lib["grove"], P3[u < .5], coll, 6, (.32, .66), tilt=.08); FL.scatter("CutTreesB", lib["camphor"], P3[(u >= .5) & (u < .8)], coll, 7, (.26, .46), tilt=.08); FL.scatter("CutTreesC", lib["bamboo"], P3[u >= .8], coll, 8, (.4, .7), tilt=.06); log("  cutting shrubs", len(P), "bushes", len(P2), "trees", len(P3))
     def cut(p, n):
-        s, l = A.nearest_s(p[:, 0], p[:, 1]); return slope(3900, 4520, 6.6)(p, n) & ~infra.on_lattice(s, np.abs(l)) & ~((np.abs(l) > 5.6) & (np.abs(l) < 6.9))
+        s, l = A.nearest_s(p[:, 0], p[:, 1]); return slope(3900, 4520, 6.9, .58)(p, n)
     c7, c9 = cams["S7"], cams["S9"]; near7 = lambda c, r: np.hypot(c[:, 0] - c7[0], c[:, 1] - c7[1]) < r
-    # planted turf in the lattice cells: 2.4 m tuft rows along the contour (the lattice beams stand proud of them)
-    def turf(p, n): s, l = A.nearest_s(p[:, 0], p[:, 1]); al = np.abs(l); return (s > 3770) & (s < A.BRIDGE[0] + 40) & (al > np.where(s > A.BRIDGE[0] - 12, 8.7, 7.3)) & (al < 40) & (n[:, 2] > .4) & ((W.natural_ground(p[:, 0], p[:, 1]) > p[:, 2] + .2) | (s > A.BRIDGE[0] - 60)) & (rng.random(len(p)) < np.where((s > 4060) | (al < 0), 1., .4) * np.clip(.55 + 1.2 * fbm(p[:, 0] / 9, p[:, 1] / 9, 0, 3, 71), .15, 1))
-    P = W.sample_surface([strip], 2.6 * scale, rng, turf, max_n=260000, tri_filter=incut); th = A.heading(A.nearest_s(P[:, 0], P[:, 1])[0]); FL.scatter("CutTurf", lib["bank"], P, coll, 9, (.55, 1.05), rot=th + rng.normal(0, .12, len(P)), tilt=.05); log("  cutting turf", len(P))
-    P = W.sample_surface([strip], 2.6 * scale, rng, cut, max_n=300000, tri_filter=incut); P7 = W.sample_surface([strip], 34. * scale, rng, lambda p, n: cut(p, n) & near7(p, 45.), max_n=120000, tri_filter=lambda c: near7(c, 48.)); P = np.concatenate([P, P7]) if len(P7) else P; FL.scatter("CutGrass", gra, P, coll, 5, (.8, 1.6), tilt=.12); log("  cutting grass", len(P))
+    # winter turf: tufts along the contour, thinner in places
+    def turf(p, n): s, l = A.nearest_s(p[:, 0], p[:, 1]); al = np.abs(l); return (s > 3770) & (s < A.BRIDGE[0] + 40) & (al > np.where(s > A.BRIDGE[0] - 12, 8.7, 7.3)) & (al < 44) & (n[:, 2] > .60) & ((W.natural_ground(p[:, 0], p[:, 1]) > p[:, 2] + .2) | (s > A.BRIDGE[0] - 60)) & (rng.random(len(p)) < np.where((s > 4060) | (al < 0), 1., .4) * np.clip(.80 + 1.0 * fbm(p[:, 0] / 9, p[:, 1] / 9, 0, 3, 71), .35, 1))
+    P = W.sample_surface(ST, 2.6 * scale, rng, turf, max_n=260000, tri_filter=incut); th = A.heading(A.nearest_s(P[:, 0], P[:, 1])[0]); FL.scatter("CutTurf", lib["bank"], P, coll, 9, (.55, 1.05), rot=th + rng.normal(0, .12, len(P)), tilt=.05); log("  cutting turf", len(P))
+    beside9 = lambda p: (np.abs((p[:, :2] - c9[:2]) @ h9 - 40) < 68) & (np.abs((p[:, :2] - c9[:2]) @ np.array([-h9[1], h9[0]])) < 34); h9 = np.array([math.cos(float(A.heading(4400.))), math.sin(float(A.heading(4400.)))])      # the drone passes low over this side
+    P9 = W.sample_surface(ST, 9. * scale, rng, lambda p, n: cut(p, n) & beside9(p), max_n=60000, tri_filter=beside9)
+    P = W.sample_surface(ST, 1.7 * scale, rng, cut, max_n=300000, tri_filter=incut); P7 = W.sample_surface(ST, 34. * scale, rng, lambda p, n: cut(p, n) & near7(p, 45.), max_n=120000, tri_filter=lambda c: near7(c, 48.)); P = np.concatenate([q for q in (P, P7, P9) if len(q)]); FL.scatter("CutGrass", gra, P, coll, 5, (.8, 1.6), tilt=.12); log("  cutting grass", len(P))
     return models
 
 

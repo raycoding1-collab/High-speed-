@@ -179,7 +179,7 @@ def _weathering(nt, col, rough, cell=None, streaks=True, hab=False, moss=0.0):
         e = math("MULTIPLY", math("MULTIPLY", pale.outputs[0], amt), 0.10)
         col = scale_col(col, math("ADD", math("SUBTRACT", 1.0, d), e))
         rough = math("ADD", rough, math("MULTIPLY", d, -0.3))       # wet-dark streaks are slightly smoother
-    if moss > 0:          # soil, algae and moss on concrete lying in the grass (lattice frames, drains)
+    if moss > 0:          # soil, algae and moss on concrete lying in the grass (drains)
         mz = node("ShaderNodeTexNoise"); mz.inputs["Scale"].default_value = 0.9; mz.inputs["Detail"].default_value = 6.0
         L(geo.outputs["Position"], mz.inputs["Vector"])
         mm = node("ShaderNodeMapRange"); L(mz.outputs["Fac"], mm.inputs[0]); mm.inputs[1].default_value = 0.40; mm.inputs[2].default_value = 0.70
@@ -661,19 +661,6 @@ def build_signs(coll, texdir, km0=1186.0):
 
 
 # ------------------------------------------------------------------ cutting details (v3)
-LATTICE_PITCH = 5.0          # diamond frame lines s +/- lat = 5 k (same layout as the old painted lattice)
-
-
-def on_lattice(s, lat, half_w=0.45):
-    """True where (s, lat) lies on a lattice beam (used to keep grass tufts off the concrete)."""
-    out = np.zeros(np.shape(s), bool)
-    for f in (1.0, -1.0):
-        c = s + f * lat
-        d = np.abs(c - LATTICE_PITCH * np.round(c / LATTICE_PITCH)) / math.sqrt(2)
-        out |= d < half_w
-    return out
-
-
 def _cut_points(s, lat):
     from . import world as W
     th = A.heading(s); x0, y0 = A.xy(s)
@@ -685,63 +672,15 @@ def _cut_points(s, lat):
 
 def build_cutting_details(coll, tex):
     """Real geometry for the cutting (S7 / S9 are shot inside it):
-    - precast concrete diamond lattice frames on the cut slopes: 0.40 m wide beams standing 0.15 m proud of the
-      soil (embedded 0.15 m), in 5 m diamonds, up to 15 m above rail level, so the low sun throws real shadows;
     - concrete-lined side drains (0.8 x 0.5 m U-channels) at the toe of both slopes;
     - a crushed-stone cess between the slab-track base and the drain."""
-    con = concrete("LatticeConcrete", tex.get("concrete"), (0.60, 0.59, 0.56), 0.5, moss=0.55)
     s0, s1 = A.VIADUCT[1], A.BRIDGE[0] - 2.0
-    w, h_top, h_bot = 0.40, 0.15, -0.15
-    V, F, UV = [], [], []
-    for side in (1.0, -1.0):
-        for f in (1.0, -1.0):
-            cs = np.arange(LATTICE_PITCH * math.floor((s0 - 40) / LATTICE_PITCH), s1 + 40, LATTICE_PITCH)
-            for c in cs:
-                lat = side * np.arange(7.25, 32.0, 0.4)
-                s = c - f * lat
-                x, y, g, nat = _cut_points(s, lat)
-                ok = (s > s0) & (s < 4424.0) & (nat > g + np.where(s > 4330, 2.2, 0.3)) & (g < A.RAIL_Z + 15.0)
-                if ok.sum() < 3:
-                    continue
-                # contiguous runs
-                idx = np.flatnonzero(ok)
-                runs = np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1)
-                for r in runs:
-                    if len(r) < (3 if s[r[0]] < 4330 else 10):
-                        continue
-                    ss, ll = s[r], lat[r]
-                    e = np.array([1.0, f * side]) / math.sqrt(2)          # across the beam, in (s, |lat|) space
-                    rows = []
-                    for k in (-1, 1):
-                        sk = ss + k * w / 2 * e[0]; lk = ll + k * w / 2 * e[1] * side
-                        xk, yk, gk, _ = _cut_points(sk, lk)
-                        rows.append((xk, yk, gk))
-                    m = len(r)
-                    base = len(V)
-                    for i in range(m):
-                        for (xk, yk, gk) in rows:
-                            V.append((xk[i], yk[i], gk[i] + h_top))
-                        for (xk, yk, gk) in rows:
-                            V.append((xk[i], yk[i], gk[i] + h_bot))
-                    # vertex layout per i: 0 L_top, 1 R_top, 2 L_bot, 3 R_bot
-                    along = np.concatenate([[0], np.cumsum(np.hypot(np.diff(ss), np.diff(ll)) * 1.0)])
-                    for i in range(m - 1):
-                        a, b = base + 4 * i, base + 4 * (i + 1)
-                        for quad, u0, u1 in (((a, a + 1, b + 1, b), 0.0, w), ((a + 2, a, b, b + 2), -0.3, 0.0),
-                                             ((a + 1, a + 3, b + 3, b + 1), w, w + 0.3)):
-                            F.append(quad)
-                            UV += [(u0, along[i]), (u1, along[i]), (u1, along[i + 1]), (u0, along[i + 1])]
-                    for (a0) in (base, base + 4 * (m - 1)):
-                        F.append((a0, a0 + 1, a0 + 3, a0 + 2)); UV += [(0, 0), (w, 0), (w, 0.3), (0, 0.3)]
-    ob = new_mesh_object("SlopeLattice", np.array(V), F, coll, smooth=False, uvs=np.array(UV))
-    ob.data.materials.append(con)
-    log_n = len(F)
     # side drains + cess (sweeps relative to rail level on the centre line)
     from . import world as W
     ss = np.arange(s0, s1, 2.0)
     _, _, _, nat = _cut_points(ss, np.full(len(ss), 7.5))
     cut = ss[nat > A.RAIL_Z - 0.85 + 0.4]
-    objs = [ob]
+    objs = []
     if len(cut) > 2:
         c0, c1 = float(cut.min()) + 6.0, float(min(cut.max(), A.BRIDGE[0] - 10.0))
         drain = concrete("DrainConcrete", tex.get("concrete"), (0.58, 0.57, 0.54), 0.5, moss=0.45)
@@ -759,5 +698,4 @@ def build_cutting_details(coll, tex):
             if side < 0:
                 cp = cp[::-1]
             objs.append(sweep(f"Cess{int(side)}", cp, c0, c1, 2.0, coll=coll, mat=cess, closed=True, uv_scale=1.0))
-    print(f"[build]   cutting: lattice {log_n} faces, drains + cess", flush=True)
     return objs
