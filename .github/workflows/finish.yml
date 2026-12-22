@@ -26,8 +26,8 @@ on:
         type: boolean
         default: false
       last:
-        description: "last frame of the film (v2: 1560, v3: 1524)"
-        default: "1560"
+        description: "last frame of the film (v3: 1720, v4: 1823)"
+        default: "1823"
       grain:
         description: "film grain strength for the encode (0 = off)"
         default: "0"
