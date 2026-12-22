@@ -179,7 +179,8 @@ SKY_SUN = (0.6383, 7.27)                       # table_mountain_2_puresky: sun d
 # per-shot sun azimuth (compass deg): view azimuth -/+ 35-55 deg -> three-quarter back light (others: 260.3)
 SUN_AZ = {"S1": 318.4, "S2": 231.9, "S4": 317.9}   # S3 tested both ways: lit from the north the massif forest turned whitish   # tested: back light washes the long lenses out
 # through km of haze (S4/S8) and whitens the far massif (S3): those get side-back / side light, S8 keeps the real sun
-SHOT_EXPOSURE = {"S2": 0.3, "S5": 0.3, "S6": -1.6, "S7": 0.5, "S9": 0.1, "SX": 0.7}   # v3 look pass: S5 console crush, SX readable ending   # S9: fully sunlit top-down view (+0.6 bleached the grass to sand)
+SUN_LIFT = {"S1": 3., "S2": 2., "S3": 3., "S4": 3., "S8": 3., "S9": 3.}
+SHOT_EXPOSURE = {"S1": 0.45, "S2": 0.4, "S3": 0.4, "S4": 0.4, "S5": 0.4, "S6": -1.9, "S7": 0.4, "S8": 0.4, "S9": 0.1, "SX": 0.6}   # v3 look pass: S5 console crush, SX readable ending   # S9: fully sunlit top-down view (+0.6 bleached the grass to sand)
 
 
 def key_shutter(scene, shots, t_fast=1.0 / 2000.0):
@@ -324,7 +325,7 @@ def _train_aim(sh, t):
     return A.frame(np.array([sh.s_head(t)]), off)[0][0]
 
 
-def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None, pack=False):
+def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None, pack=False, parts=("hills", "s2")):
     t0 = time.time()
     q = QUALITY[quality]
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -350,8 +351,8 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
     # (v3) cumulus sky (table_mountain_2, sun measured at 8k: u 0.6383, 7.3 deg) instead of the cloudless puresky:
     # the flat blue sky made every wide shot read synthetic. Low golden-hour sun, warmer and weaker (air mass).
     sun, sun_dir = W.build_sky(sc, os.path.join(assets, "hdri", "table_mountain_2_puresky_8k.hdr"),
-                               sun_azimuth_deg=260.3, hdri_sun=SKY_SUN, sun_color=(1.0, 0.74, 0.50),
-                               sun_energy=6.0)
+                               sun_azimuth_deg=260.3, hdri_sun=SKY_SUN, sun_color=(1.0, 0.74, 0.48),
+                               sun_energy=13.5)
     cw = bl.collection("World")
     from . import post
     post.setup(sc, haze_on=False)                         # bloom + grade only; atmosphere is analytic fog in the shaders
@@ -363,11 +364,11 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
         W.paddy_image(pimg_path, force_green=[(float(c2_[0]), float(c2_[1]), 70.0)])
     pimg = bpy.data.images.load(pimg_path)
     PADDY_PATH[0] = pimg_path
-    mats = dict(terrain=W.terrain_material(tex, pimg), karst=W.karst_material(tex))
+    mats = dict(terrain=W.terrain_material(tex, pimg))
     far, strip = W.build_terrain(cw, mats)
-    towers = W.build_towers(cw, mats)
     W.build_river(cw)
-    W.build_roads(cw, tex, W.hamlet_sites())
+    from . import valley as VY
+    W.build_roads(cw, tex, VY.hamlet_discs())
 
     log("infrastructure")
     ci = bl.collection("Railway")
@@ -380,17 +381,13 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
     infra.build_furniture(ci, lambda x, y: float(W.natural_ground(np.array([x]), np.array([y]))[0]))
     infra.build_cutting_details(ci, tex)
     infra.build_signs(ci, texdir)
-    W.build_village(cw, assets)
-    hr = np.random.default_rng(31)
-    for i, (hs, hl, hx, hy) in enumerate(W.hamlet_sites()):
-        featured = (hs, hl) in W.FEATURED_HAMLETS              # in-shot hamlets: bigger, so they read in the wide shots
-        W.build_village(cw, assets, n=int(hr.integers(15, 23)) if featured else int(hr.integers(6, 15)), centre_s=hs, lat=hl,
-                        seed=40 + i, spread_s=95.0 if featured else 75.0, spread_l=(-75.0, 75.0) if featured else (-60.0, 60.0),
-                        name=f"Hamlet{i}", hamlet=True)
+    log("valley")
+    land = VY.build(cw, assets, tex, log)
     from . import props as PR
-    hs_all = W.hamlet_sites()
-    hs_all = [h for h in hs_all if (h[0], h[1]) in W.FEATURED_HAMLETS] + [h for h in hs_all if (h[0], h[1]) not in W.FEATURED_HAMLETS]
-    PR.build_props(cw, bl.collection("VegSources"), hs_all)         # featured (in-shot) hamlets get their props first
+    PR.power_lines(cw)
+    if veg:
+        if "hills" in parts: VY.build_hills(cw, assets, land["lib"], _sightline_mask, log)
+        if "s2" in parts: VY.build_s2(cw, assets, land["lib"], land["plots"], land["plots"].z, log)
 
     log("train")
     ct = bl.collection("Train")
@@ -398,9 +395,6 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
     for car in res["cars"]:
         if car.name == "Car8":
             car["rev"] = 1
-    if veg:
-        log("vegetation")
-        build_vegetation(cw, assets, towers, q["veg_scale"])
     log("wake effects")
     from . import wake
     wake.build_wake_effects(bl.collection("Wake"), lambda x, y: W.ground(x, y))
@@ -421,7 +415,7 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
         "materials")   # v3: afternoon - thin ground haze, clearer mid-distance
     # (v3) per-shot sun: three-quarter back light (sun 35-55 deg off the lens axis, just outside frame) for the valley
     # shots that had it behind the camera and looked flat; S5-S7, S9, SX keep the real sun down the cutting
-    W.key_sun_per_shot(sc, sun, SKY_SUN, [(f0, SUN_AZ.get(sh.name[:2])) for sh, f0, f1 in SH.timeline(shots)], 260.3)
+    W.key_sun_per_shot(sc, sun, SKY_SUN, [(f0, SUN_AZ.get(sh.name[:2]), SUN_LIFT.get(sh.name[:2], 0.)) for sh, f0, f1 in SH.timeline(shots)], 260.3)
     sc.render.film_transparent = False
     bpy.ops.file.make_paths_relative() if False else None
     log("8-bit textures:", eight_bit_textures(texdir))
@@ -519,298 +513,16 @@ def _sightline_mask(p, clear=9.0):
     return keep
 
 
-def build_vegetation(coll, assets, towers, scale=1.0):
-    rng = np.random.default_rng(11)
-    models, src = W.load_models(assets, {
-        "tree1": ("island_tree_01", "island_tree_01_LOD0", 9.0), "tree2": ("island_tree_02", "island_tree_02_LOD0", 7.5),
-        "tree3": ("island_tree_03", "island_tree_03_LOD0", 6.5), "tree4": ("tree_small_02", "tree_small_02_LOD1", 5.5),
-        "shrub1": ("shrub_01", "shrub_01_h_LOD0", 1.6), "shrub2": ("shrub_02", "shrub_02_c_LOD0", 1.3), "shrub4": ("shrub_04", "shrub_04_d_LOD0", 1.8),
-        "fern": ("fern_02", "fern_02_b", 0.7), "grass1": ("grass_medium_01", "grass_medium_01_large_a_LOD0", 0.45),
-        "grass2": ("grass_medium_02", "grass_medium_02_d", 0.5), "grass3": ("grass_medium_01", "grass_medium_01_tall_a_LOD0", 0.55),
-        "weed": ("weed_plant_02", "weed_plant_02_a_LOD0", 0.5),
-        # v3: Masson pine and Chinese fir, the plantation conifers of the Guangxi hills, for the slopes near cameras
-        "pine": ("pine_tree_01", "pine_tree_01_a_LOD2", 15.0), "fir": ("fir_tree_01", "fir_tree_01_a_LOD1", 14.0),
-    })
-    for k, o in models.items():
-        log("  model", k, o.name, len(o.data.polygons))
-    # (v3) November in Guangxi: a share of the broadleaf trees has turned (sweetgum red, tallow orange, ginkgo yellow)
-    for k in ("tree1", "tree2", "tree3", "tree4"):
-        for sl in (models[k].material_slots if k in models else []):
-            if sl.material is not None and "lea" in sl.material.name.lower() and W.autumn_tint(sl.material):
-                log("  autumn tint", sl.material.name)
-    # (v3) the pine_tree_01 needle cards are 93 % grey-brown (an autumn/dry pine): at 1-3 km the pine half of the
-    # conifer forest read as a grey gravel heap. Masson pine / Chinese fir in Guangxi are mid green.
-    for k, hue, sat in (("pine", 0.5 + 45 / 360, 1.6), ("fir", 0.5 + 12 / 360, 1.1)):
-        if k not in models:
-            continue
-        for sl in models[k].material_slots:
-            m = sl.material
-            if m is None or "twig" not in m.name or not m.use_nodes:
-                continue
-            nt = m.node_tree
-            for l in list(nt.links):
-                if l.to_node.type == "BSDF_PRINCIPLED" and l.to_socket.name == "Base Color":
-                    hs = nt.nodes.new("ShaderNodeHueSaturation")
-                    hs.inputs["Hue"].default_value = hue; hs.inputs["Saturation"].default_value = sat
-                    hs.inputs["Value"].default_value = 1.05
-                    nt.links.new(l.from_socket, hs.inputs["Color"]); nt.links.new(hs.outputs["Color"], l.to_socket)
-                    log("  needle colour", m.name)
-    trees = [models[k] for k in ("tree1", "tree2", "tree3", "tree4") if k in models]
-    conifers = [models[k] for k in ("pine", "fir") if k in models]
-    hill_species = (conifers * 3 + trees[3:4]) if conifers else trees            # 3:3:1 pine : fir : broadleaf
-    shrubs = [models[k] for k in ("shrub1", "shrub2", "shrub4", "fern") if k in models]
-    grasses = [models[k] for k in ("grass1", "grass2", "grass3", "weed") if k in models]
-    # crowns (mid-field)
-    crowns = [W.crown_proxy(f"Crown{i}", src, i) for i in range(8)]
-    bamboo = [W.bamboo_proxy(f"Bamboo{i}", src, 100 + i) for i in range(4)]
-    for c in crowns + bamboo:
-        c.hide_render = True
-    # towers: crowns on ledges / gentle slopes
-    def tower_filter(p, n):
-        # dense subtropical scrub forest everywhere it can cling; bare limestone only on the steepest faces
-        keep_p = np.clip((n[:, 2] - 0.18) / 0.35, 0, 1) * 0.95
-        return rng.random(len(p)) < keep_p
-    pts = W.sample_surface(towers, 0.023 * scale, rng, tower_filter, max_n=900000)
-    log("  tower crowns", len(pts))
-    W.scatter_tree("VegTowers", coll, pts, crowns, (2.8, 6.5), 1, wind=0.0)
-    # hill massif & corridor slopes near the cutting / portal: real trees + shrubs + grass
-    strip = bpy.data.objects["TerrainCorridor"]
-    far = bpy.data.objects["TerrainFar"]
-    def slope_near(lo, hi, lat_min, clear=True):
-        def f(p, n):
-            s, lat = A.nearest_s(p[:, 0], p[:, 1])
-            face = (s > A.TUNNEL_S - 6.0) & (p[:, 2] > A.RAIL_Z + 9.0)          # hill face above the portal
-            k = (s > lo) & (s < hi) & ((np.abs(lat) > lat_min) | face) & (n[:, 2] > 0.42)
-            return k & _sightline_mask(p, 6.0) if clear else k
-        return f
-    pts = W.sample_surface([strip], 0.035 * scale, rng, slope_near(3700, 4700, 30), max_n=40000)
-    log("  hill trees", len(pts))
-    W.scatter_tree("VegHillTrees", coll, pts, hill_species, (0.6, 1.1), 2, wind=0.03)
-    pts = W.sample_surface([strip], 0.30 * scale, rng, slope_near(3750, 4660, 8.5), max_n=90000)
-    W.scatter_tree("VegHillShrubs", coll, pts, shrubs, (0.7, 1.5), 3, wind=0.06)
-    def cut_grass(p, n):
-        k = slope_near(3900, 4520, 6.6, clear=False)(p, n)
-        s_, lat_ = A.nearest_s(p[:, 0], p[:, 1])
-        return k & ~infra.on_lattice(s_, np.abs(lat_)) & ~((np.abs(lat_) > 5.6) & (np.abs(lat_) < 6.9))   # not on beams / in drains
-    pts = W.sample_surface([strip], 5.5 * scale, rng, cut_grass, max_n=320000)
-    log("  cutting grass", len(pts))
-    # close to the S7 trackside camera the hydroseeded pockets are thick with grass (the camera is 3 m from the slope)
-    c7 = np.asarray([sh for sh in SH.build_shots() if sh.name.startswith("S7")][0].cam_fn(0.0), float)
-    def near7(p, n):
-        return cut_grass(p, n) & (np.hypot(p[:, 0] - c7[0], p[:, 1] - c7[1]) < 45.0)
-    p7 = W.sample_surface([strip], 32.0 * scale, rng, near7, max_n=120000,
-                          tri_filter=lambda c: np.hypot(c[:, 0] - c7[0], c[:, 1] - c7[1]) < 48.0)
-    if len(pts):
-        pts = np.concatenate([pts, p7])
-    log("  + dense grass at the S7 camera", len(p7))
-    W.scatter_tree("VegCuttingGrass", coll, pts, grasses, (0.8, 1.6), 4, wind=0.10)
-    # (v3) the slope over the portal fills ~40 % of the closing frame: revegetated with dense shrubs, ferns and grass
-    # (the capped corridor-wide scatters left it a smooth green plane). Only the part the SX/S7 cameras see.
-    c9s = [np.asarray(sh.cam_fn(t), float) for sh in SH.build_shots() if sh.name.startswith("S9") for t in (0.0, sh.sim_dur)]
-    def portal_face(p, n):
-        s_, lat_ = A.nearest_s(p[:, 0], p[:, 1])
-        k = (s_ > A.TUNNEL_S - 6.0) & (s_ < A.TUNNEL_S + 95.0) & (np.abs(lat_) < 75.0) & (p[:, 2] > A.RAIL_Z + 9.0)
-        k &= n[:, 2] > 0.42
-        for c in c9s:
-            k &= np.hypot(p[:, 0] - c[0], p[:, 1] - c[1]) > 20.0
-        return k
-    pf_tris = lambda c: ((A.nearest_s(c[:, 0], c[:, 1])[0] > A.TUNNEL_S - 8.0)
-                         & (A.nearest_s(c[:, 0], c[:, 1])[0] < A.TUNNEL_S + 97.0))
-    pts = W.sample_surface([strip], 0.9 * scale, rng, portal_face, max_n=14000, tri_filter=pf_tris)
-    W.scatter_tree("VegPortalShrubs", coll, pts, shrubs, (0.8, 1.7), 18, wind=0.06)
-    pg = W.sample_surface([strip], 2.2 * scale, rng, portal_face, max_n=30000, tri_filter=pf_tris)
-    W.scatter_tree("VegPortalGrass", coll, pg, grasses, (1.0, 1.8), 19, wind=0.10)
-    log("  portal face shrubs", len(pts), "grass", len(pg))
-    # valley floor: dense green tree clumps (copses, river lines, hamlet groves) and a few lone trees, like real
-    # southern-Chinese farmland. (Evenly scattered single Poly Haven "island" trees read as savanna, so not used here.)
-    vp = W.valley_tree_points(rng, W.hamlet_sites(), scale)
-    if W.ROADS:                                     # tree lines along the village roads (gaps, both sides)
-        rp = []
-        for (xs, ys) in W.ROADS:
-            dx = np.gradient(xs); dy = np.gradient(ys); nn = np.hypot(dx, dy) + 1e-9
-            for sgn in (-1, 1):
-                k = rng.random(len(xs)) < 0.28
-                off = sgn * rng.uniform(5.0, 7.0, len(xs))
-                rp.append(np.column_stack([xs[k] - dy[k] / nn[k] * off[k], ys[k] + dx[k] / nn[k] * off[k]]))
-        rp = np.concatenate(rp)
-        rp = rp[W._clear_of_features(rp[:, 0], rp[:, 1], 4.0, river=21.0)]
-        _, l_ = A.nearest_s(rp[:, 0], rp[:, 1])
-        rp = rp[np.abs(l_) > 22.0]                  # roads pass under the viaduct: no trees between the piers
-        vp = np.concatenate([vp, np.column_stack([rp, W.ground(rp[:, 0], rp[:, 1])])])
-        log("  road-side trees", len(rp))
-    s5 = [x for x in SH.build_shots() if x.name.startswith("S5")][0]
-    ss5 = rng.uniform(s5.s0 - 50, s5.s0 + S.SPEED * s5.sim_dur + 250, 2600)
-    ll5 = rng.choice([-1, 1], len(ss5)) * rng.uniform(24, 70, len(ss5))
-    th5 = A.heading(ss5); x5, y5 = A.xy(ss5)
-    gx5, gy5 = x5 - np.sin(th5) * ll5, y5 + np.cos(th5) * ll5
-    k5 = W._clear_of_features(gx5, gy5, 4.0, river=21.0) & (rng.random(len(ss5)) < 0.75)
-    side5 = np.column_stack([gx5[k5], gy5[k5], W.ground(gx5[k5], gy5[k5])])
-    side5 = side5[_sightline_mask(side5, 9.0)]                     # keep the 600 mm and other static views clear
-    log("  trees beside the viaduct on the cab run", len(side5))
-    vp = vp[_sightline_mask(vp, 9.0)]
-    from . import village as V
-    if V.SITES:                                     # no tree grows through a house (houses are <= 14 m across)
-        hs = np.array([(q[0], q[1]) for q in V.SITES])
-        near = np.zeros(len(vp), bool)
-        for hx, hy in hs:
-            near |= np.hypot(vp[:, 0] - hx, vp[:, 1] - hy) < 12.0
-        log("  valley trees removed at houses", int(near.sum()))
-        vp = vp[~near]
-    from . import props as PR
-    def clear_of_props(p):
-        k = np.ones(len(p), bool)
-        for (kx, ky, kr) in PR.KEEPOUT:
-            k &= np.hypot(p[:, 0] - kx, p[:, 1] - ky) > kr
-        return k
-    vp = vp[clear_of_props(vp)]
-    # crown proxies are mid-distance trees: keep them >= 300 m from ground-level cameras (S2 tripod in the paddies),
-    # where their simplified shape would be seen up close
-    for sh in SH.build_shots():
-        if sh.attach or sh.cam_fn is None:
-            continue
-        c = np.asarray(sh.cam_fn(0.0), float)
-        if c[2] - W.natural_ground(np.array([c[0]]), np.array([c[1]]))[0] < 6.0:
-            vp = vp[np.hypot(vp[:, 0] - c[0], vp[:, 1] - c[1]) > 300.0]
-    # bamboo along the river and in the groves round the hamlets, broadleaf copses elsewhere
-    river_d = np.abs(vp[:, 0] - W.RIVER_X(vp[:, 1] + 500.0))
-    near_h = np.zeros(len(vp), bool)
-    for (hs_, hl_, hx_, hy_) in W.hamlet_sites():
-        near_h |= np.hypot(vp[:, 0] - hx_, vp[:, 1] - hy_) < 90.0
-    is_bamboo = (river_d < 45.0) | (near_h & (rng.random(len(vp)) < 0.45))
-    log("  valley trees (crown clumps)", int((~is_bamboo).sum()), "bamboo clumps", int(is_bamboo.sum()))
-    # trees the S1 drone flies over (within 230 m of its path) are real broadleaf models, not crown proxies
-    path = []
-    for sh_ in SH.build_shots():
-        if sh_.name[:2] in ("S1", "S3", "S4") and sh_.cam_fn is not None:
-            reach = 380.0 if sh_.name.startswith("S1") else 850.0      # v3: real trees further out (proxies read CG)
-            for t in np.linspace(0, sh_.sim_dur, 30):
-                c_ = np.asarray(sh_.cam_fn(t)); path.append((c_[0], c_[1], reach))
-    path = np.array(path)
-    d1 = np.hypot(vp[:, 0, None] - path[None, :, 0], vp[:, 1, None] - path[None, :, 1]) - path[None, :, 2]
-    near1 = np.min(d1, axis=1) < 0                 # v3: bamboo proxies near the cameras too (lime blobs up close)
-    is_bamboo = is_bamboo & ~near1
-    if "tree4" in models and near1.any():
-        W.scatter_tree("VegValleyNearS1", coll, vp[near1], [models["tree4"]], (1.3, 1.9), 16, wind=0.03)
-    log("  real broadleaf trees near the S1/S3/S4 cameras", int(near1.sum()))
-    W.scatter_tree("VegValleyCopses", coll, vp[~is_bamboo & ~near1], crowns, (2.2, 5.5), 6, wind=0.0)
-    if "tree4" in models and len(side5):
-        side5 = side5[clear_of_props(side5)]
-        W.scatter_tree("VegViaductSide", coll, side5, [models["tree4"]] + conifers[1:2], (1.2, 1.9), 17, wind=0.03)
-    W.scatter_tree("VegValleyBamboo", coll, vp[is_bamboo], bamboo, (3.2, 4.6), 7, wind=0.0)
-    # the hill massif around the cutting: forest its broad flanks (seen from the cab and the long lens) where
-    # the real-tree corridor strip ends; keep 150 m from the low cameras that look at it close up
-    def massif(p, n):
-        s_, lat_ = A.nearest_s(p[:, 0], p[:, 1])
-        k = (n[:, 2] > 0.45) & (W.natural_ground(p[:, 0], p[:, 1]) > 7.0)
-        # the line itself: no trees on the cutting slopes / track (but the hill face above the portal is forested)
-        k &= (np.abs(lat_) > 28.0) | ((s_ > A.TUNNEL_S - 6.0) & (p[:, 2] > A.RAIL_Z + 9.0))
-        return k & _sightline_mask(p, 6.0)
-    # only the hills around the cutting / tunnel that the cameras actually see (the far grid also holds the distant
-    # ranges: spreading the budget over all of them left the near massif bare)
-    ax, ay = A.xy(np.arange(2600.0, A.S_MAX, 100.0))
-    def massif_tris(c):
-        d = np.min(np.hypot(c[:, 0, None] - ax[None, :], c[:, 1, None] - ay[None, :]), axis=1)
-        return (W.natural_ground(c[:, 0], c[:, 1]) > 7.0) & (d < 1400.0)
-    # (memory: every instance costs ~15-20 KB in the render; 85k far crowns still cover the hills seen at 1-3 km)
-    pts = W.sample_surface([far], 0.014 * scale, rng, massif, max_n=100000, tri_filter=massif_tris)
-    pts = pts[clear_of_props(pts)] if len(pts) else pts
-    # real conifers where the cameras are close (within 500 m of the cutting / portal: cab, trackside, 600 mm,
-    # portal), simplified crowns beyond
-    cx_, cy_ = A.xy(np.arange(3600.0, A.TUNNEL_S + 60, 40.0))
-    dmin = np.min(np.hypot(pts[:, 0, None] - cx_[None, :], pts[:, 1, None] - cy_[None, :]), axis=1) if len(pts) else np.zeros(0)
-    near = dmin < 500.0
-    # simplified crowns never stand within 150 m of the low cutting cameras (real conifers may)
-    for sh in SH.build_shots():
-        if sh.name[:2] in ("S7", "S9", "SX") and sh.cam_fn is not None and len(pts):
-            c = np.asarray(sh.cam_fn(0.0), float)
-            close = np.hypot(pts[:, 0] - c[0], pts[:, 1] - c[1]) < 150.0
-            pts, near = pts[~close | near], near[~close | near]
-    log("  massif crowns", int((~near).sum()), "real conifers near the cameras", int(near.sum()))
-    W.scatter_tree("VegMassif", coll, pts[~near], crowns, (2.6, 5.8), 8, wind=0.0)
-    if conifers and near.any():
-        W.scatter_tree("VegMassifConifers", coll, pts[near], hill_species, (0.6, 1.15), 9, wind=0.0)
-    # grass + weeds right around the S2 camera (paddy edge)
-    c2 = [s for s in SH.build_shots() if s.name.startswith("S2")][0].cam_fn(0)
-    def near_c2(p, n):
-        return np.hypot(p[:, 0] - c2[0], p[:, 1] - c2[1]) < 60
-    # S2 foreground (v3): a grassy field bund runs diagonally away from the tripod; beyond it (right) the
-    # neighbouring plot is already harvested - rice stubble rows and straw stacks - like the staggered harvest of
-    # double-cropped Guangxi paddies; framing trees stand on the bunds at the frame edges
-    sh2 = [s_ for s_ in SH.build_shots() if s_.name.startswith("S2")][0]
-    a2 = np.asarray(sh2.aim_fn(0.0), float)
-    bearing = math.atan2(a2[1] - c2[1], a2[0] - c2[0])
-    fwd = np.array([math.cos(bearing), math.sin(bearing)]); lft = np.array([-fwd[1], fwd[0]])
-    def to_xy(f_, l_):
-        return c2[0] + fwd[0] * f_ + lft[0] * l_, c2[1] + fwd[1] * f_ + lft[1] * l_
-    b0, b1 = np.array([6.0, -15.0]), np.array([36.0, 14.0])            # bund end points (forward, left) in metres
-    def side(X, Y):                                                    # signed distance to the bund line (+ = right/far)
-        f_ = (X - c2[0]) * fwd[0] + (Y - c2[1]) * fwd[1]; l_ = (X - c2[0]) * lft[0] + (Y - c2[1]) * lft[1]
-        d = b1 - b0; nrm = np.array([d[1], -d[0]]) / np.linalg.norm(d)
-        return (f_ - b0[0]) * nrm[0] + (l_ - b0[1]) * nrm[1]
-    _sp = to_xy(12.5, 4.6)
-    W.scatter_rice(coll, src, c2, 42.0 if scale >= 1 else 25.0, PADDY_PATH[0],
-                   keep_fn=lambda X, Y: (side(X, Y) < -0.6) & (np.hypot(X - _sp[0], Y - _sp[1]) > 3.4))
-    tt = np.linspace(0, 1, 40)
-    bx, by = to_xy(b0[0] + (b1[0] - b0[0]) * tt, b0[1] + (b1[1] - b0[1]) * tt)
-    from . import materials as M_
-    bund_m = M_.principled("FieldBund", (0.075, 0.08, 0.035), 0.0, 0.95)
-    W._ribbon("S2Bund", coll, np.asarray(bx), np.asarray(by), [(-0.65, -0.12), (-0.25, 0.30), (0.25, 0.30), (0.65, -0.12)],
-              bund_m, W.natural_ground)
-    gb = []
-    for k in range(900):
-        u = rng.random(); w_ = rng.uniform(-0.45, 0.45)
-        f_ = b0[0] + (b1[0] - b0[0]) * u; l_ = b0[1] + (b1[1] - b0[1]) * u
-        d = b1 - b0; nrm = np.array([d[1], -d[0]]) / np.linalg.norm(d)
-        x_, y_ = to_xy(f_ + nrm[0] * w_, l_ + nrm[1] * w_)
-        gb.append((x_, y_, float(W.natural_ground(np.array([x_]), np.array([y_]))[0]) + 0.28))
-    if grasses:
-        W.scatter_tree("VegS2Bund", coll, np.array(gb), grasses, (0.9, 1.5), 13, wind=0.08)
-    # harvested plot: stubble rows (short rice clumps) and straw stacks
-    clumps = [o for o in bpy.data.objects if o.name.startswith("Rice") and o.type == "MESH"][:4]
-    U, Vv = np.meshgrid(np.arange(-40, 40, 0.25), np.arange(-40, 40, 0.30))
-    SX, SY = c2[0] + U.ravel(), c2[1] + Vv.ravel()
-    sd = side(SX, SY); fdist = (SX - c2[0]) * fwd[0] + (SY - c2[1]) * fwd[1]
-    # (v3) story element: a village earth-god shrine (tudi miao) on the harvested side of the bund, left of the
-    # viaduct, facing the field path and the camera at three-quarters - incense burning, red couplets
-    from . import shrine as SHR
-    shx, shy = to_xy(12.5, 4.6)                                          # ~13 m out, left third of the frame
-    shz = float(W.natural_ground(np.array([shx]), np.array([shy]))[0]) + 0.25        # on a raised earth platform
-    sh_head = math.atan2(c2[1] - shy, c2[0] - shx) + math.radians(32.0)  # front turned toward the low western sun
-    SHR.earth_god_shrine(coll, shx, shy, shz, sh_head, np.random.default_rng(8), assets=assets)
-    bx_, by_ = shx - math.cos(sh_head) * 1.4, shy - math.sin(sh_head) * 1.4      # body centre, behind the apron
-    PR.KEEPOUT.append((bx_, by_, 3.0))
-    log("  earth-god shrine at", round(shx, 1), round(shy, 1), round(shz, 2))
-    ks = (sd > 0.6) & (fdist > 2) & (np.hypot(SX - c2[0], SY - c2[1]) < 40) & (rng.random(len(SX)) < 0.55)
-    ks &= np.hypot(SX - bx_, SY - by_) > 2.6
-    if clumps and ks.any():
-        SZ = W.natural_ground(SX[ks], SY[ks]) - 0.02
-        W.scatter_tree("VegS2Stubble", coll, np.column_stack([SX[ks], SY[ks], SZ]), clumps, (0.18, 0.26), 14, wind=0.0)
-    stacks = []          # (the smooth-cone straw stacks read as tents this close to the lens: not used in S2)
-    if stacks:
-        sp = []
-        for f_, l_ in ((14.0, -8.0), (17.5, -11.5), (21.0, -6.5), (26.0, -13.0)):
-            x_, y_ = to_xy(f_, l_)
-            sp.append((x_, y_, float(W.natural_ground(np.array([x_]), np.array([y_]))[0]) - 0.05))
-        W.scatter_tree("PropS2Stacks", coll, np.array(sp), stacks, (0.95, 1.1), 15, wind=0.0)
-    fp = []
-    for ang, dist in ((-33.0, 22.0), (-26.0, 34.0), (33.0, 24.0), (40.0, 13.0)):     # + a near tree on the left edge
-        a = bearing + math.radians(ang)
-        x, y = c2[0] + dist * math.cos(a), c2[1] + dist * math.sin(a)
-        fp.append((x, y, float(W.natural_ground(np.array([x]), np.array([y]))[0])))
-    if trees:
-        W.scatter_tree("VegS2Frame", coll, np.array(fp), trees[:3], (1.35, 1.6), 12, wind=0.03)
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--assets", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--quality", default="preview"); ap.add_argument("--no-veg", action="store_true")
     ap.add_argument("--texdir", default=None); ap.add_argument("--pack", action="store_true")
-    ap.add_argument("--samples", type=int, default=None)
+    ap.add_argument("--samples", type=int, default=None); ap.add_argument("--parts", default="hills,s2")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     if a.samples:
         QUALITY[a.quality]["samples"] = a.samples
-    build(a.assets, a.out, a.quality, not a.no_veg, a.texdir, pack=a.pack)
+    build(a.assets, a.out, a.quality, not a.no_veg, a.texdir, pack=a.pack, parts=tuple(a.parts.split(",")))
 
 
 if __name__ == "__main__":

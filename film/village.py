@@ -297,7 +297,7 @@ def house_modern(mats, rng, floors=3, W_=11.0, D=12.0, narrow=False, hat_roof=Fa
     mb = MB()
     plinth_and_yard(mb, W_, D, mats, yard=rng.uniform(5, 8))
     H = H_STOREY; z_top = floors * H
-    front_mat = mats["facade"]; side_mat = mats["brick"] if rng.random() < 0.7 else mats["facade"]
+    front_mat = mats["facade"]; side_mat = mats["brick"] if rng.random() < 0.28 else (mats["plaster"] if rng.random() < .6 else mats["facade"])
     n_bays = 2 if narrow else 3
     front = Wall((-W_ / 2, -D / 2, 0), (1, 0, 0), (0, -1, 0), W_)
     back = Wall((W_ / 2, D / 2, 0), (-1, 0, 0), (0, 1, 0), W_)
@@ -640,7 +640,7 @@ def materials(assets):
     return dict(
         facade=_textured("VilFacadeTile", tp("rectangular_facade_tiles"), 2.0, tint=(0.72, 0.71, 0.68), normalise=0.093,
                          rough_scale=0.5, rough_add=0.05, bump=0.25, palette=facade_palette, coat=0.3),
-        brick=_textured("VilBrick", tp("red_bricks_04"), 2.5, tint=(1.6, 1.6, 1.6), bump=0.5),
+        brick=_textured("VilBrick", tp("red_bricks_04"), 2.5, tint=(1.35, 1.75, 1.95), bump=0.5),
         brick_grey=_textured("VilBrickGrey", tp("red_bricks_04"), 2.5, tint=(0.24, 0.25, 0.26), normalise=0.063, bump=0.5,
                              var=(0.8, 1.15)),
         plaster=_textured("VilPlaster", tp("plaster_grey_04"), 1.5, tint=(1.0, 0.98, 0.95), bump=0.3,

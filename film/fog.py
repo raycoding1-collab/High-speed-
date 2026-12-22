@@ -99,4 +99,7 @@ def apply(scene, sun_dir, s_mist=0.0012, h_mist=10.0, s_haze=0.00008, h_haze=900
             nt.links.new(src, g_node.inputs[0]); nt.links.new(g_node.outputs[0], o.inputs["Surface"])
             n += 1
         mat["fogged"] = 1
+        # the fog term is an emission closure: without this Cycles puts every triangle of the scene in its light tree
+        # (measured: +5 GB and 18 s per frame here) and wastes light samples on haze
+        if not mat.name.startswith(("Tunnel", "TunLamp", "LampLED")): mat.cycles.emission_sampling = "NONE"
     return n

@@ -77,6 +77,10 @@ def tower_height(x, y):
 RIVER_X = lambda t: 1650 + 120 * np.sin(t / 380) + 60 * np.sin(t / 150 + 1)
 
 
+def _river_dist4(x, y):
+    return np.abs(x - RIVER_X(np.asarray(y) + 500))
+
+
 def river_depression(x, y):
     t = y + 500
     dx = x - RIVER_X(t)
@@ -151,6 +155,7 @@ def build_terrain(coll, mats):
     ys = np.concatenate([np.arange(-4500, -900, 30.0), np.arange(-900, 900, 12.0), np.arange(900, 5000.1, 30.0)])
     X, Y = np.meshgrid(xs, ys, indexing="xy")
     Z = natural_ground(X, Y)
+    Z = Z - 0.34 * np.clip((8.0 - Z) / 1.5, 0, 1)                      # v4: the plots (film/land.py) lie on top of this
     s, lat = A.nearest_s(X.ravel(), Y.ravel())
     s = s.reshape(X.shape); lat = lat.reshape(X.shape)
     V = np.stack([X, Y, Z], -1).reshape(-1, 3)
@@ -592,13 +597,12 @@ def build_river(coll):
     m = bpy.data.materials.new("RiverWater")
     m.use_nodes = True
     nt = m.node_tree; p = nt.nodes["Principled BSDF"]
-    p.inputs["Base Color"].default_value = (0.020, 0.055, 0.045, 1); p.inputs["Roughness"].default_value = 0.04   # green karst river
+    p.inputs["Base Color"].default_value = (0.016, 0.040, 0.030, 1); p.inputs["Roughness"].default_value = 0.05   # green karst river
     p.inputs["IOR"].default_value = 1.33
-    geo = nt.nodes.new("ShaderNodeNewGeometry"); wn = nt.nodes.new("ShaderNodeTexWave"); wn.inputs["Scale"].default_value = 0.08
-    wn.inputs["Distortion"].default_value = 6
-    L = nt.links.new; L(geo.outputs["Position"], wn.inputs["Vector"])
-    bm = nt.nodes.new("ShaderNodeBump"); bm.inputs["Strength"].default_value = 0.05
-    L(wn.outputs["Fac"], bm.inputs["Height"]); L(bm.outputs[0], p.inputs["Normal"])
+    # wind ripples in patches: calm mirror lanes between ruffled water (two noise scales, gated by a slow third one)
+    from .skin import G
+    g = G(nt); P = g.n("ShaderNodeNewGeometry").outputs["Position"]; gate = g.rng(g.noise(P, .035, 3, .6), .38, .62, .12, 1.0, True)
+    h = g.m("MULTIPLY", g.m("ADD", g.noise(P, 1.7, 4, .6), g.m("MULTIPLY", g.noise(P, .42, 3, .55), 1.6)), gate); nt.links.new(g.bump(h, .16), p.inputs["Normal"])
     ob.data.materials.append(m)
     return ob, (xr, yr, width)
 
@@ -746,9 +750,10 @@ def key_sun_per_shot(scene, sun, hdri_sun, shot_az, default_az):
     mp = [n for n in scene.world.node_tree.nodes if n.type == "MAPPING"][0]
     ng = bpy.data.node_groups.get(fog.GROUP)
     dots = [n for n in ng.nodes if n.type == "VECT_MATH" and n.operation == "DOT_PRODUCT"] if ng else []
-    for f0, az_deg in shot_az:
+    e0 = el
+    for f0, az_deg, lift in shot_az:                        # lift: lamp a few degrees above the painted sun when that is out of frame
         az_deg = default_az if az_deg is None else az_deg
-        az = math.radians(az_deg)
+        az = math.radians(az_deg); el = e0 + math.radians(lift)
         d = (math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el))
         sun.rotation_quaternion = Vector((-d[0], -d[1], -d[2])).to_track_quat("-Z", "Y")
         sun.keyframe_insert("rotation_quaternion", frame=f0)
@@ -985,8 +990,8 @@ def sample_surface(obj_list, density, rng, filt=None, max_n=200000, tri_filter=N
 
 
 # ------------------------------------------------------------------ sky / sun / haze
-def build_sky(scene, hdri_path, sun_azimuth_deg=262.0, exposure=0.0, strength=0.70, hdri_sun=(0.612, 4.64),
-              sun_color=(1.0, 0.60, 0.33), sun_energy=13.0):
+def build_sky(scene, hdri_path, sun_azimuth_deg=262.0, exposure=0.0, strength=0.62, hdri_sun=(0.612, 4.64),
+              sun_color=(1.0, 0.72, 0.46), sun_energy=15.0):
     """HDRI sky rotated so its (clipped) sun lies at the requested azimuth, plus a matched warm sun lamp.
     hdri_sun = (u of the sun disc in the equirect image, its elevation in degrees), measured from the image."""
     HDRI_SUN_U, HDRI_SUN_ELEV = hdri_sun
@@ -1354,7 +1359,7 @@ def build_roads(coll, tex, hamlets):
             tree_.add(rest[0]); continue
         tree_.add(best[2]); edges.append((best[1], best[2]))
     obs = []
-    prof = [(-2.9, -0.25), (-1.75, 0.18), (1.75, 0.18), (2.9, -0.25)]
+    prof = [(-3.3, -0.10), (-1.85, 0.50), (-1.75, 0.56), (1.75, 0.56), (1.85, 0.50), (3.3, -0.10)]
     ditch = [(3.3, -0.05), (4.2, -0.05)]
     def zf(x, y):
         return natural_ground(x, y)
@@ -1371,8 +1376,6 @@ def build_roads(coll, tex, hamlets):
             continue
         obs.append(_ribbon(f"Road{k}", coll, px, py, prof, road_mat, zf, uv_scale=0.25))
         ROADS.append((px, py))
-        if ditch_mat is not None:
-            obs.append(_ribbon(f"RoadDitch{k}", coll, px, py, ditch, ditch_mat, zf))
     # river banks: mud and pebbles from just under the water line up the bank
     mud = infra.concrete("RiverBankMud", tex.get("mud"), (0.80, 0.74, 0.62), 0.5, streaks=False)
     t = np.linspace(-1500, 2500, 800)

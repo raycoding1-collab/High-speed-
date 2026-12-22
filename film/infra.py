@@ -479,7 +479,7 @@ def uplift_tree():
 def build_ocs(coll, s0, s1):
     """Masts, cantilevers, wires for both tracks.  Returns dict with contact-wire objects (for uplift keys)."""
     from .trainparts import box, join, setmat, tube_between
-    steel = M.principled("MastSteel", (0.42, 0.43, 0.44), 0.9, 0.45)
+    steel = M.principled("MastSteel", (0.30, 0.31, 0.32), 0.25, 0.62)
     galv = M.principled("Galvanised", (0.55, 0.56, 0.57), 1.0, 0.38)
     alu = M.principled("CantileverAlu", (0.70, 0.71, 0.72), 1.0, 0.3)
     insul = M.principled("OCSInsulator", (0.32, 0.20, 0.12), 0.0, 0.3, coat=0.5)

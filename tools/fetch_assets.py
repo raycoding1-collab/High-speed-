@@ -35,6 +35,11 @@ TEXTURES = [  # (id, res, maps)
     ("plaster_grey_04", "2k", ["Diffuse", "Rough", "nor_gl"]),
     # farm tracks
     ("gravel_road", "2k", ["Diffuse", "Rough", "nor_gl"]),
+    # v4: karst limestone, crops and soil
+    *[(i, "2k", ["Diffuse", "Rough", "nor_gl"]) for i in (
+        "marble_cliff_01", "marble_cliff_04", "marble_cliff_05", "aerial_rocks_02", "withered_grass", "leafy_grass", "grass_ground",
+        "brown_mud_dry", "brown_mud_leaves_01", "brown_mud_03", "forrest_ground_01", "forrest_ground_03", "grass_path_2", "dirt_aerial_02",
+        "forest_leaves_03")],
 ]
 MODELS = [("island_tree_01", "1k"), ("island_tree_02", "1k"), ("island_tree_03", "1k"), ("tree_small_02", "1k"),
           ("shrub_01", "1k"), ("shrub_02", "1k"), ("shrub_04", "1k"), ("fern_02", "1k"), ("grass_medium_01", "1k"),

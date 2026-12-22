@@ -136,6 +136,7 @@ def instancer(name, src, positions, rotations=None, scales=None, coll=None, extr
     scl = np.ones((n, 3), np.float32) if scales is None else np.asarray(scales, np.float32).reshape(n, -1) * np.ones((1, 3), np.float32)
     a = me.attributes.new("rot", "FLOAT_VECTOR", "POINT"); a.data.foreach_set("vector", rot.ravel())
     b = me.attributes.new("scl", "FLOAT_VECTOR", "POINT"); b.data.foreach_set("vector", scl.ravel())
+    me.attributes.new("id", "INT", "POINT").data.foreach_set("value", np.arange(n, dtype=np.int32))      # stable plant colour (film/cull.py)
     if extra:
         for k, v in extra.items():
             c = me.attributes.new(k, "FLOAT", "POINT"); c.data.foreach_set("value", np.asarray(v, np.float32))
