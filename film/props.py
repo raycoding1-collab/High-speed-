@@ -7,7 +7,7 @@ Everything here is real-scale and typical of the Guilin / Liuzhou countryside:
 - rice-straw stacks drying in the harvested fields round the hamlets;
 - plastic-film vegetable tunnels (8 m span, 3.4 m high, 40 m long) in a few fields;
 - citrus (kumquat / orange) orchards in rows of small dark glossy trees;
-- family tombs with white concrete fronts on the slopes above the cutting (seen from the portal and the cab).
+- family tombs with white concrete fronts on the slopes above the cutting (seen from the cab).
 KEEPOUT collects (x, y, radius) discs that the vegetation pass keeps clear.
 """
 import math
@@ -305,7 +305,7 @@ def tombs(coll, rng, n=26):
     tries = 0
     while placed < n and tries < 4000:
         tries += 1
-        s = rng.uniform(3700, A.TUNNEL_S - 30); lat = rng.choice([-1, 1]) * rng.uniform(30, 140)
+        s = rng.uniform(3700, A.CUT_END - 60); lat = rng.choice([-1, 1]) * rng.uniform(30, 140)
         x, y = _place_xy(np.array([s]), np.array([lat]))
         x, y = float(x[0]), float(y[0])
         g = float(W.ground(np.array([x]), np.array([y]))[0]); nat = float(W.natural_ground(np.array([x]), np.array([y]))[0])

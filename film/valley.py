@@ -33,6 +33,9 @@ def peak_sites(hamlets, seed=3):
         r = rng.uniform(2300, 9500) ** 1.0; a = rng.uniform(0, 6.28); X, Y = 1500 + r * math.cos(a), r * math.sin(a); q = rng.uniform(110, 260) * (1 + .25 * (r > 5500))
         n += 1
         if free(X, Y, q * .62) and all(math.hypot(X - o[0], Y - o[1]) > .42 * (q + o[2]) for o in out): out.append((X, Y, q, rng.uniform(0, 6.28)))
+    from . import river as RV                                      # the river valley: its own peaks, none of the scattered ones in the water, on the line or in the last shots' view
+    X, Y, H = (np.array([o[k] for o in out]) for k in range(3)); e, _ = RV.bank(X, Y, False); u, v = RV.uv(X, Y); s, l = _lat(X, Y); ok = (e > H * .62 + 12) & ((s < 4400) | (np.abs(l) > H * .62 + 60)) & ~((u > 4430) & (u < 6800) & (np.abs(v) < 1700))
+    out = [o for o, k in zip(out, ok) if k] + RV.peak_sites(np.random.default_rng(17))
     return [(x, y, h, a, float(L.cam_dist(x, y, F))) for x, y, h, a in out]
 
 
@@ -152,11 +155,13 @@ def plant(coll, lib, sites, F, zf, name="Valley", near=230.0, seed=2):
 
 
 # ------------------------------------------------------------------ all of it
-def hamlet_discs():
+def hamlet_discs(river=True):
     """Existing hamlet positions with their radius."""
     out = []
     for h in W.hamlet_sites(): out.append((*h, 66.0 if (h[0], h[1]) in W.FEATURED_HAMLETS else 54.0))
-    x, y = A.xy(2700.0); th = A.heading(2700.0); out.append((2700.0, -300.0, float(x + math.sin(th) * 300), float(y - math.cos(th) * 300), 98.0)); return out
+    x, y = A.xy(2700.0); th = A.heading(2700.0); out.append((2700.0, -300.0, float(x + math.sin(th) * 300), float(y - math.cos(th) * 300), 98.0))
+    from . import river as RV
+    return out + ([(u, v, *(float(q) for q in RV.xy(u, v)), r) for u, v, r in ((5010., -168., 56.), (5290., 232., 60.))] if river else [])
 
 
 def build(coll, assets, tex, log=print, detail=1.0, peaks_trees=5200.0):
@@ -175,32 +180,29 @@ def build(coll, assets, tex, log=print, detail=1.0, peaks_trees=5200.0):
     return dict(plots=pl, mats=mats, lib=lib, hamlets=ham, houses=houses, peaks=sites)
 
 
-# ------------------------------------------------------------------ hills round the tunnel, cutting slopes
+# ------------------------------------------------------------------ the ridge, cutting slopes
 def build_hills(coll, assets, lib, sight, log=print, scale=1.0):
     """Mixed wood on the massif (pine, fir-green broadleaf, bamboo), scrub and grass on the cutting slopes."""
     from . import infra
     from . import shots as SH
     from . import land as LD
+    from . import river as RV
     rng = np.random.default_rng(11); strip, far = bpy.data.objects["TerrainCorridor"], bpy.data.objects["TerrainFar"]; S = SH.build_shots(); cams = {sh.name[:2]: np.asarray(sh.cam_fn(0.0), float) for sh in S if sh.cam_fn is not None}
     mt = bpy.data.materials.get("CutGround") or LD.field_materials(assets)["cut"]; strip.data.materials[0] = mt
-    fills = [o for o in bpy.data.objects if o.name.startswith("PortalFill")]
-    for o in fills: o.data.materials.append(mt); o.data.attributes.new("cutzone", "FLOAT", "POINT").data.foreach_set("value", np.ones(len(o.data.vertices), np.float32))
     models, src = W.load_models(assets, {"shrub1": ("shrub_01", "shrub_01_h_LOD0", .62), "shrub2": ("shrub_02", "shrub_02_c_LOD0", 1.15), "shrub4": ("shrub_04", "shrub_04_d_LOD0", .50), "fern": ("fern_02", "fern_02_b", .7),
         "grass1": ("grass_medium_01", "grass_medium_01_large_a_LOD0", .30), "grass2": ("grass_medium_02", "grass_medium_02_d", .5), "grass3": ("grass_medium_01", "grass_medium_01_tall_a_LOD0", .55), "weed": ("weed_plant_02", "weed_plant_02_a_LOD0", .11)})
     shr = [models[k] for k in ("shrub1", "shrub2", "shrub4", "fern") if k in models]; gra = [models[k] for k in ("grass1", "grass2", "grass3", "weed") if k in models]
-    ax, ay = A.xy(np.arange(2600., A.S_MAX, 60.)); from scipy.spatial import cKDTree; line = cKDTree(np.stack([ax, ay], 1)); cxy = cKDTree(np.stack(A.xy(np.arange(3600., A.TUNNEL_S + 60, 20.)), 1))
+    ax, ay = A.xy(np.arange(2600., A.S_MAX, 60.)); from scipy.spatial import cKDTree; line = cKDTree(np.stack([ax, ay], 1)); cxy = cKDTree(np.stack(A.xy(np.arange(3600., A.BRIDGE[0] + 50, 20.)), 1))
     def wood(p, n):
-        s, l = A.nearest_s(p[:, 0], p[:, 1]); k = (n[:, 2] > .40) & (W.natural_ground(p[:, 0], p[:, 1]) > 6.5) & ((np.abs(l) > 30) | ((s > A.TUNNEL_S - 6) & (p[:, 2] > A.RAIL_Z + 9))); return k & sight(p, 6.0)
+        s, l = A.nearest_s(p[:, 0], p[:, 1]); k = (n[:, 2] > .40) & (W.natural_ground(p[:, 0], p[:, 1]) > 6.5) & (np.abs(l) > np.where(s > A.BRIDGE[0] - 30, 15, 30)); return k & sight(p, 6.0)
     p = W.sample_surface([far], .030 * scale, rng, wood, max_n=150000, tri_filter=lambda c: (W.natural_ground(c[:, 0], c[:, 1]) > 6.5) & (line.query(c[:, :2])[0] < 1500))
     q = W.sample_surface([strip], .045 * scale, rng, lambda p, n: wood(p, n) & (A.nearest_s(p[:, 0], p[:, 1])[0] > 3600), max_n=60000)
-    s_, l_ = A.nearest_s(q[:, 0], q[:, 1]); q = q[(s_ < A.TUNNEL_S - 20) | (s_ > A.TUNNEL_S + 100) | (np.abs(l_) > 78)]      # the portal hill gets its own, denser wood
-    def pw(p, n): s, l = A.nearest_s(p[:, 0], p[:, 1]); al = np.abs(l); return (s > A.TUNNEL_S - 20) & (s <= A.TUNNEL_S + 100) & (al <= 78) & (n[:, 2] > .4) & ((al > 24) | (s > A.TUNNEL_S + 16)) & ((al > 13) | (s > A.TUNNEL_S + 24))
-    p = np.concatenate([p, q, W.sample_surface([strip], .075 * scale, rng, pw, max_n=3000, tri_filter=lambda c: np.abs(A.nearest_s(c[:, 0], c[:, 1])[0] - A.TUNNEL_S - 40) < 62)]); d = cxy.query(p[:, :2])[0]; f = fbm(p[:, 0] / 130, p[:, 1] / 130, 0, 3, 61); u = rng.random(len(p)); kind = np.where(f + .5 * (u - .5) > .12, 0, np.where(f + .5 * (u - .5) > -.22, 1, 2)); kind = np.where(u > .97, 3, kind); near = d < 330
+    p = np.concatenate([p, q]); d = cxy.query(p[:, :2])[0]; f = fbm(p[:, 0] / 130, p[:, 1] / 130, 0, 3, 61); u = rng.random(len(p)); kind = np.where(f + .5 * (u - .5) > .12, 0, np.where(f + .5 * (u - .5) > -.22, 1, 2)); kind = np.where(u > .97, 3, kind); near = d < 330
     for k, key in enumerate(("pine", "camphor", "grove", "bamboo")):
         m = kind == k; sc = (.55, .95) if key != "camphor" else (.5, .85); P = p - [0, 0, .25]; FL.scatter(f"Hill_{key}", lib[key], P[m & near], coll, 3 + k, sc); FL.scatter(f"Hill_{key}_far", lib[key + "_m"], P[m & ~near], coll, 13 + k, sc)
     log("  hill trees", len(p), "detailed", int(near.sum()))
     def slope(lo, hi, lm, up=.42):
-        def g(p, n): s, l = A.nearest_s(p[:, 0], p[:, 1]); face = (s > A.TUNNEL_S - 6) & (p[:, 2] > A.RAIL_Z + 9); return (s > lo) & (s < hi) & ((np.abs(l) > lm) | face) & (n[:, 2] > up)
+        def g(p, n): s, l = A.nearest_s(p[:, 0], p[:, 1]); return (s > lo) & (s < hi) & (np.abs(l) > lm) & (n[:, 2] > up) & (RV.bank(p[:, 0], p[:, 1])[0] > 2)
         return g
     incut = lambda c: (cxy.query(c[:, :2])[0] < 48) & (np.hypot(c[:, 0], c[:, 1]) > 0)
     P = W.sample_surface([strip], .15 * scale, rng, lambda p, n: slope(3750, 4660, 8.5)(p, n) & sight(p, 3.), max_n=90000, tri_filter=lambda c: cxy.query(c[:, :2])[0] < 90); FL.scatter("CutShrubs", shr, P, coll, 3, (.7, 1.5), tilt=.12); P2 = W.sample_surface([strip], .045 * scale, rng, lambda p, n: slope(3800, 4660, 17)(p, n) & sight(p, 6.), max_n=30000, tri_filter=lambda c: cxy.query(c[:, :2])[0] < 90); FL.scatter("CutBushes", lib["shrub"], P2, coll, 4, (.5, 1.2), tilt=.1)
@@ -208,18 +210,9 @@ def build_hills(coll, assets, lib, sight, log=print, scale=1.0):
         s, l = A.nearest_s(p[:, 0], p[:, 1]); return slope(3900, 4520, 6.6)(p, n) & ~infra.on_lattice(s, np.abs(l)) & ~((np.abs(l) > 5.6) & (np.abs(l) < 6.9))
     c7, c9 = cams["S7"], cams["S9"]; near7 = lambda c, r: np.hypot(c[:, 0] - c7[0], c[:, 1] - c7[1]) < r
     # planted turf in the lattice cells: 2.4 m tuft rows along the contour (the lattice beams stand proud of them)
-    def turf(p, n): s, l = A.nearest_s(p[:, 0], p[:, 1]); al = np.abs(l); return (s > 3770) & (s < A.TUNNEL_S + 8) & (al > np.where(s > A.TUNNEL_S - 20, 8.7, 7.3)) & (al < 40) & (n[:, 2] > .4) & (W.natural_ground(p[:, 0], p[:, 1]) > p[:, 2] + .2) & (rng.random(len(p)) < np.where((s > 4060) | (al < 0), 1., .4) * np.clip(.55 + 1.2 * fbm(p[:, 0] / 9, p[:, 1] / 9, 0, 3, 71), .15, 1))
+    def turf(p, n): s, l = A.nearest_s(p[:, 0], p[:, 1]); al = np.abs(l); return (s > 3770) & (s < A.BRIDGE[0] + 40) & (al > np.where(s > A.BRIDGE[0] - 12, 8.7, 7.3)) & (al < 40) & (n[:, 2] > .4) & ((W.natural_ground(p[:, 0], p[:, 1]) > p[:, 2] + .2) | (s > A.BRIDGE[0] - 60)) & (rng.random(len(p)) < np.where((s > 4060) | (al < 0), 1., .4) * np.clip(.55 + 1.2 * fbm(p[:, 0] / 9, p[:, 1] / 9, 0, 3, 71), .15, 1))
     P = W.sample_surface([strip], 2.6 * scale, rng, turf, max_n=260000, tri_filter=incut); th = A.heading(A.nearest_s(P[:, 0], P[:, 1])[0]); FL.scatter("CutTurf", lib["bank"], P, coll, 9, (.55, 1.05), rot=th + rng.normal(0, .12, len(P)), tilt=.05); log("  cutting turf", len(P))
     P = W.sample_surface([strip], 2.6 * scale, rng, cut, max_n=300000, tri_filter=incut); P7 = W.sample_surface([strip], 34. * scale, rng, lambda p, n: cut(p, n) & near7(p, 45.), max_n=120000, tri_filter=lambda c: near7(c, 48.)); P = np.concatenate([P, P7]) if len(P7) else P; FL.scatter("CutGrass", gra, P, coll, 5, (.8, 1.6), tilt=.12); log("  cutting grass", len(P))
-    def face(p, n, sh=0):                                   # sh = 1: woody plants, kept out of the S9 view down onto the track
-        s, l = A.nearest_s(p[:, 0], p[:, 1]); al = np.abs(l); ok = (s > A.TUNNEL_S - 17) & (s < A.TUNNEL_S + 95) & (al < 75) & (al > np.where(s < A.TUNNEL_S - 3, 8.8, 0)) & (n[:, 2] > .42)
-        if sh: ok &= ~((np.abs(l - 3.) < 8.5) & (s < A.TUNNEL_S + 13)) & ~((al < 13) & (s < A.TUNNEL_S - 6))
-        return ok & (np.hypot(p[:, 0] - c9[0], p[:, 1] - c9[1]) > 1.6)
-    tri = lambda c: np.abs(A.nearest_s(c[:, 0], c[:, 1])[0] - A.TUNNEL_S - 40) < 58
-    P = W.sample_surface([strip], 1.1 * scale, rng, lambda p, n: face(p, n, 1), max_n=16000, tri_filter=tri); FL.scatter("PortalShrubs", shr + lib["shrub"], P, coll, 7, (.6, 1.4), tilt=.12); P = W.sample_surface([strip], 8. * scale, rng, face, max_n=90000, tri_filter=tri); FL.scatter("PortalGrass", gra + lib["grass"], P, coll, 8, (.9, 1.7), tilt=.12)
-    P = W.sample_surface([strip], 3.2 * scale, rng, lambda p, n: face(p, n) & (rng.random(len(p)) < np.clip(.65 + 1.1 * fbm(p[:, 0] / 8, p[:, 1] / 8, 0, 3, 72), .25, 1)), max_n=70000, tri_filter=tri); th = A.heading(A.nearest_s(P[:, 0], P[:, 1])[0]) + np.pi / 2; FL.scatter("PortalTurf", lib["bank"], P, coll, 12, (.6, 1.25), rot=th + rng.normal(0, .3, len(P)), tilt=.06)
-    P = W.sample_surface([strip], .16 * scale, rng, lambda p, n: face(p, n, 1), max_n=9000, tri_filter=tri); FL.scatter("PortalBushes", lib["shrub"], P, coll, 13, (.6, 1.5), tilt=.1); log("  portal turf + bushes")
-    if fills: P = W.sample_surface(fills, 16. * scale, rng, lambda p, n: n[:, 2] > .3, max_n=4000); FL.scatter("PortalFillGrass", gra + lib["grass"], P, coll, 9, (.7, 1.3), tilt=.12); P = W.sample_surface(fills, 1.6 * scale, rng, lambda p, n: n[:, 2] > .3, max_n=400); FL.scatter("PortalFillShrub", shr, P, coll, 10, (.4, .8), tilt=.12)
     return models
 
 

@@ -1,7 +1,7 @@
 """High-speed railway infrastructure along the alignment (bpy):
 32 m box-girder viaduct on round-ended piers, CRTS III slab track with CHN60 rails and WJ-8 fasteners,
 cable troughs, parapets, noise barriers, OCS masts every 48 m with cantilevers, zig-zag contact wire
-(+-300 mm), messenger with sag and droppers, feeder / protection wires, tunnel portal, signs, GSM-R mast.
+(+-300 mm), messenger with sag and droppers, feeder / protection wires, signs, GSM-R mast.
 """
 import math
 
@@ -241,10 +241,10 @@ def build_viaduct(coll, tex):
     return objs
 
 
-def build_piers(coll, tex, ground_fn):
+def build_piers(coll, tex, ground_fn, joints=None, name="Piers"):
     con = concrete("PierConcrete", tex.get("concrete"), (0.92, 0.91, 0.88), 0.2, cell="world", hab=True)
     s0, s1 = A.VIADUCT
-    joints = np.arange(s0 + S.GIRDER_SPAN, s1 - 1, S.GIRDER_SPAN)
+    joints = np.arange(s0 + S.GIRDER_SPAN, s1 - 1, S.GIRDER_SPAN) if joints is None else joints
     verts, faces, habs = [], [], []
     top = A.RAIL_Z - GIRDER_TOP_BELOW_RAIL - S.GIRDER_DEPTH - 0.25      # underside of bearings
     nseg = 12
@@ -283,7 +283,7 @@ def build_piers(coll, tex, ground_fn):
         c = len(verts); verts.append(np.mean(rings[-1], axis=0)); habs.append(float(top - g))
         for j in range(rl):
             faces.append((base + (len(rings) - 1) * rl + j, base + (len(rings) - 1) * rl + (j + 1) % rl, c))
-    ob = new_mesh_object("Piers", np.array(verts), faces, coll, smooth=True)
+    ob = new_mesh_object(name, np.array(verts), faces, coll, smooth=True)
     at = ob.data.attributes.new("hab", "FLOAT", "POINT")                 # height above the ground at that pier
     at.data.foreach_set("value", np.asarray(habs, np.float32))
     _box_uv(ob)
@@ -576,13 +576,13 @@ def build_furniture(coll, ground_fn):
     objs = []
     # balises: groups of two, 3 m apart, every ~1.2 km on both tracks (CTCS-3 position references)
     src = setmat(box("BaliseSrc", (0.52, 0.36, 0.06), (0, 0, -0.14), coll), yel); src.hide_render = True; src.hide_viewport = True
-    ss = np.concatenate([[s, s + 3.0] for s in np.arange(A.S_MIN + 300, A.TUNNEL_S, 1200.0)])
+    ss = np.concatenate([[s, s + 3.0] for s in np.arange(A.S_MIN + 300, A.CUT_END, 1200.0)])
     for tr in (+1, -1):
         O, T, N, U = A.frame(ss, tr * S.TRACK_CENTRES / 2)
         objs.append(instancer(f"Balises{tr}", src, O, matrix_to_euler(T, N, U), coll=coll))
     # hectometre posts: small white plates on the parapet / cess every 100 m (left side), km posts larger
     hp = setmat(box("HmSrc", (0.06, 0.30, 0.40), (0, 0, 0.20), coll), white); hp.hide_render = True; hp.hide_viewport = True
-    s_h = np.arange(np.ceil(A.S_MIN / 100) * 100, A.TUNNEL_S, 100.0)
+    s_h = np.arange(np.ceil(A.S_MIN / 100) * 100, A.CUT_END, 100.0)
     O, T, N, U = _frames_flat(s_h)
     base = O + N * 6.15
     base[:, 2] = np.where((s_h > A.VIADUCT[0]) & (s_h < A.VIADUCT[1]), A.RAIL_Z - GIRDER_TOP_BELOW_RAIL + 1.15, A.RAIL_Z - 0.85)
@@ -634,7 +634,7 @@ def build_signs(coll, texdir, km0=1186.0):
     from .trainparts import box, setmat
     objs = []
     white = M.principled("PostWhite", (0.80, 0.80, 0.78), 0.0, 0.6)
-    for s in np.arange(0.0, A.TUNNEL_S, 1000.0):
+    for s in np.arange(0.0, A.CUT_END, 1000.0):
         km = km0 + s / 1000.0
         mat = _sign_material(f"km{int(km)}", f"{int(km)}", (320, 200), texdir=texdir)
         O, T, N, U = _frames_flat(np.array([s])); O, T, N = O[0], T[0], N[0]
@@ -690,7 +690,7 @@ def build_cutting_details(coll, tex):
     - concrete-lined side drains (0.8 x 0.5 m U-channels) at the toe of both slopes;
     - a crushed-stone cess between the slab-track base and the drain."""
     con = concrete("LatticeConcrete", tex.get("concrete"), (0.60, 0.59, 0.56), 0.5, moss=0.55)
-    s0, s1 = A.VIADUCT[1], A.TUNNEL_S - 16.0
+    s0, s1 = A.VIADUCT[1], A.BRIDGE[0] - 2.0
     w, h_top, h_bot = 0.40, 0.15, -0.15
     V, F, UV = [], [], []
     for side in (1.0, -1.0):
@@ -700,14 +700,14 @@ def build_cutting_details(coll, tex):
                 lat = side * np.arange(7.25, 32.0, 0.4)
                 s = c - f * lat
                 x, y, g, nat = _cut_points(s, lat)
-                ok = (s > s0) & (s < s1) & (nat > g + 0.3) & (g < A.RAIL_Z + 15.0)
+                ok = (s > s0) & (s < 4424.0) & (nat > g + np.where(s > 4330, 2.2, 0.3)) & (g < A.RAIL_Z + 15.0)
                 if ok.sum() < 3:
                     continue
                 # contiguous runs
                 idx = np.flatnonzero(ok)
                 runs = np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1)
                 for r in runs:
-                    if len(r) < 3:
+                    if len(r) < (3 if s[r[0]] < 4330 else 10):
                         continue
                     ss, ll = s[r], lat[r]
                     e = np.array([1.0, f * side]) / math.sqrt(2)          # across the beam, in (s, |lat|) space
@@ -743,7 +743,7 @@ def build_cutting_details(coll, tex):
     cut = ss[nat > A.RAIL_Z - 0.85 + 0.4]
     objs = [ob]
     if len(cut) > 2:
-        c0, c1 = float(cut.min()) + 6.0, float(min(cut.max(), A.TUNNEL_S - 14.5))
+        c0, c1 = float(cut.min()) + 6.0, float(min(cut.max(), A.BRIDGE[0] - 10.0))
         drain = concrete("DrainConcrete", tex.get("concrete"), (0.58, 0.57, 0.54), 0.5, moss=0.45)
         cess = concrete("CessGravel", tex.get("gravel"), (0.52, 0.51, 0.49), 0.9, streaks=False)
         for side in (1.0, -1.0):

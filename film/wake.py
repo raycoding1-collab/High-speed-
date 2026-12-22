@@ -186,16 +186,12 @@ def particle_materials():
 
 
 def build_wake_effects(coll, ground_fn):
-    """Leaves + dust for the trackside cutting shot (S7) and the tunnel portal (S9)."""
+    """Leaves + dust for the trackside cutting shot (S7)."""
     mats = particle_materials()
     out = []
     for sh, f0, f1 in SH.timeline(SH.build_shots()):
         if sh.name.startswith("S7"):
             traj, kinds = simulate(sh, f0, f1, 2600, 160, (60, 6.5), 3, ground_fn)
-        elif sh.name.startswith("S9"):
-            traj, kinds = simulate(sh, f0, f1, 1600, 0, (55, 6.0), 5, ground_fn)
-        elif sh.name.startswith("SX"):
-            traj, kinds = simulate(sh, f0, f1, 4200, 0, (60, 6.5), 7, ground_fn)
         else:
             continue
         ob = build_particles(f"Wake_{sh.name}", coll, traj, kinds, f0, mats, cam=np.asarray(sh.cam_fn(0.0)))

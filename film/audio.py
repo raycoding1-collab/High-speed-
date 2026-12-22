@@ -4,7 +4,7 @@ Sources (moving with the train): rolling noise at each bogie (wheel/rail), turbu
 the body, nose/tail aero, pantograph (raised: car 6, lowered: car 3).  Each source is band-limited noise in
 8 octave bands with published-shape spectra (aero ~ V^6, rolling ~ V^3), propagated to the camera's
 microphone with retarded time (true Doppler), spherical spreading, ISO 9613-1 air absorption per band,
-a ground reflection, deck/parapet shielding and tunnel-portal radiation.  Plus wind on the microphone,
+a ground reflection and deck/parapet shielding.  Plus wind on the microphone,
 wake gusts and a quiet natural ambience.  Master: EBU R128 (-23 LUFS, true peak <= -1 dBTP).
 
 usage: python -m film.audio out.wav [--fs 48000]
@@ -98,23 +98,16 @@ def render_shot(sh, pool, rng, layout):
     # source-time table (allow up to 3 s of travel time)
     tau = np.linspace(-3.0, dur, int((dur + 3.0) * 500) + 1)
     s_tau = sh.s0 + S.SPEED * tau
-    portal = source_world(np.array([A.TUNNEL_S]), 0, 3.0, 0, off)[0]
     deck_top = A.RAIL_Z + 1.15 - 0.72
     for i, (kind, along, h, lat, wdb) in enumerate(srcs):
         P = source_world(s_tau, along, h, lat, off)                 # (len(tau), 3)
         s_src = s_tau - along
-        inside = s_src > A.TUNNEL_S + 2
         # solve retarded time t_e for each control time t
         te = tk.copy()
         for _ in range(5):
             Pe = np.stack([np.interp(te, tau, P[:, k]) for k in range(3)], -1)
-            # sources inside the tunnel radiate from the portal (with in-tunnel loss)
-            ins = np.interp(te, tau, inside.astype(float)) > 0.5
-            Pe[ins] = portal
             r = np.linalg.norm(Pe - mic, axis=1)
             te = tk - r / C_AIR
-        ins = np.interp(te, tau, inside.astype(float)) > 0.5
-        depth = np.maximum(np.interp(te, tau, s_src) - A.TUNNEL_S, 0)
         r = np.maximum(r, 1.0)
         # geometric + shielding
         base = SPEC[kind] + wdb + speed_scale(kind, S.SPEED) - 94.0
@@ -126,7 +119,6 @@ def render_shot(sh, pool, rng, layout):
             shield = np.where(below, -14.0, 0.0)
         elif below.any() and h < 3.0:
             shield = np.where(below, -7.0, 0.0)
-        tun = np.where(ins, -8.0 - 0.25 * depth, 0.0)
         # directivity: rolling noise radiates mostly sideways, nose aero forward
         Pe_dir = Pe - mic
         th = np.interp(te, tau, np.unwrap(np.arctan2(np.gradient(P[:, 1]), np.gradient(P[:, 0]))))
@@ -139,7 +131,7 @@ def render_shot(sh, pool, rng, layout):
         idx_base = (te_s + 3.0) * FS + i * 0.731 * FS
         for b in range(len(BANDS)):
             air = 10 ** (-AIR_DB_PER_M[b] * r / 20)
-            gdb = base[b] + shield + tun + dirdb
+            gdb = base[b] + shield + dirdb
             g = 10 ** (gdb / 20) * g_spread * air
             gs = np.interp(t_audio, tk, g)
             v = (i * 3 + b) % pool.shape[1]
@@ -271,7 +263,7 @@ def mast_pulses(sh, n, rng, amp, lo, hi):
 
 
 def near_track_layers(sh, n, rng, peak_rms):
-    """For microphones close to the line (S7 in the cess, S9 above the portal):
+    """For microphones close to the line (S7 in the cess, S9 over the cutting):
     - singing rails: the approaching wheels excite bending waves that run ahead along the rails and radiate
       near the microphone; on slab track with soft pads they decay ~0.1 dB per metre above 1 kHz, so the metallic hiss (pinned-pinned
       resonance ~1 kHz at 0.61 m fastener pitch, plus harmonics and broadband 1-5 kHz) rises out of the
@@ -329,6 +321,10 @@ def ambience(n, rng, kind="valley"):
     ins /= np.std(ins)
     am = signal.sosfilt(signal.butter(1, 25, "low", fs=FS, output="sos"), np.abs(rng.standard_normal(n)))
     am = am / (np.max(am) + 1e-9)
+    if kind == "river":                                        # small waves lapping at the gravel, a light breeze
+        lap = signal.sosfilt(signal.butter(2, [350, 1900], "band", fs=FS, output="sos"), rng.standard_normal(n)); lap /= np.std(lap); e = np.zeros(n)
+        for t0 in np.cumsum(rng.uniform(.5, 1.3, int(n / FS * 1.4) + 2)) - .8: x = np.clip((t - t0) / .16, 0, None); e += rng.uniform(.4, 1.) * x * np.exp(1 - x)
+        return 0.0006 * leaves * sway + 0.0016 * lap * e
     return 0.0009 * leaves * sway + (0.00035 if kind == "valley" else 0.00015) * ins * am
 
 
@@ -364,7 +360,7 @@ def master(x, target_lufs=-23.0, tp_db=-1.0):
 
 
 # per-shot fader: peak 400 ms RMS of the train component (dBFS), like a re-recording mixer would set it
-SHOT_PEAK_DB = {"S1": -34, "S2": -21, "S3": -19, "S4": -21, "S5": -27, "S6": -22, "S7": -13, "S8": -27, "S9": -18, "SX": -19}
+SHOT_PEAK_DB = {"S1": -34, "S2": -21, "S3": -19, "S4": -21, "S5": -27, "S6": -22, "S7": -13, "S8": -27, "S9": -18, "SX": -25}
 AMB_DB = -41.0
 
 
@@ -395,7 +391,7 @@ def render(out_path, seed=5):
         tr = time_warp(sh, tr, n)
         fx, duck = ramp_fx(sh, n, rng, 10 ** (SHOT_PEAK_DB[sh.name[:2]] / 20))
         tr = tr * duck + fx
-        amb = ambience(n, rng, "valley" if sh.name[:2] in ("S1", "S2", "S3", "S4") else "hill")
+        amb = ambience(n, rng, "valley" if sh.name[:2] in ("S1", "S2", "S3", "S4") else ("river" if sh.name[:2] == "SX" else "hill"))
         amb = amb * 10 ** ((AMB_DB - _rms_db(amb)) / 20)
         if not sh.attach:
             wn = wind_noise(n, rng, 1.0)

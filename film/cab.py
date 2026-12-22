@@ -94,7 +94,7 @@ def dmi_images(texdir):
     for xk in (240, 520, 800):
         d.rectangle((xk - 8, 360, xk + 8, 420), fill=(90, 210, 120))
     d.rectangle((600, 300, 700, 330), fill=(240, 190, 70))
-    d.text((40, 470), "NEXT: TUNNEL 4.45 km   LIMIT 400", fill=(230, 230, 235), font=_font(34))
+    d.text((40, 470), "NEXT: RIVER BRIDGE 1.5 km   LIMIT 400", fill=(230, 230, 235), font=_font(34))
     d.text((40, 540), "BLOCK OK", fill=(90, 210, 120), font=_font(34))
     p = os.path.join(texdir, "dmi_map.png"); im.save(p); paths["map"] = p
     return paths

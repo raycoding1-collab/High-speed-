@@ -10,6 +10,7 @@ import numpy as np
 
 from . import alignment as A
 from . import specs as S
+from . import river as RIVER
 
 FPS = 24
 V = S.SPEED
@@ -159,35 +160,26 @@ def build_shots():
     shots.append(Shot("S8_tele", 9.0, s8_0, 800,
                       "800 mm from a crane 380 m south, the pan locked on the nose: head-on in the haze, then a sharp profile against a streaking valley",
                       lambda t, c=c8: c, lambda t, sh=None: _rail(s8_0 + V * t - 7.0, A.track_offset(), 1.7), fstop=11))
-    # S9 tunnel portal
-    c9 = _rail(A.TUNNEL_S + 9.0, 4.0, 0); c9[2] = _ground_at(c9[0], c9[1]) + 1.7   # on the hill right above the portal
-    # Showstopper: a cable-cam over the portal pushes in (8 m forward, 2.5 m down at up to 9 m/s) and tilts down to
-    # the nose as it dives into the mountain beneath the lens, snapping into 200 fps
-    p9 = _rail(A.TUNNEL_S + 1.0, 4.0, 0); p9[2] = c9[2] - 2.5
-    def _push(t):
-        w = min(max((t - 1.40) / 1.00, 0.0), 1.0)
-        return w * w * (3 - 2 * w)
-    def _s9_cam(t, c=c9, p=p9):
-        return c + (p - c) * _push(t)
+    # S9 the reveal (v4): a drone in the mouth of the cutting, 27 m/s, climbing.  The train shoots out below the lens in
+    # slow motion, snaps back to 400 km/h and streaks out over the river towards the sun as the hills fall away.
+    s9_0 = 4297.0
+    def _s9_cam(t):
+        return _rail(4366 + 27 * t, -13.0 - 1.2 * t, 14.5 + 3.4 * t + .25 * t * t)
     def _s9_aim(t):
-        base = _rail(4330, A.track_offset(), 1.0)
-        s_nose = 4450 - V * 2.6 + V * t
-        nose = _rail(min(s_nose - 3.0, A.TUNNEL_S - 12.0), A.track_offset(), 1.8)   # stop tilting before vertical
-        w = min(max((t - 1.7) / 0.55, 0.0), 1.0); w = w * w * (3 - 2 * w)
-        return base * (1 - w) + nose * w
-    shots.append(Shot("S9_portal", 3.2, 4450 - V * 2.6, 24,
-                      "On the hill above the portal looking down the cutting: the train races at the lens and dives into the mountain beneath it; cut 2 s after the tail is in",
-                      _s9_cam, _s9_aim, fstop=8,
-                      ramp=(2.22, 2.50, 0.12, 0.12, 0.20)))   # SHOWSTOPPER 2: 200 fps (12 %), nose 40 -> 10 m from the portal
-    # SX finale (v3): tripod on the far cess 85 m in front of the portal, 28 mm, a slow 0.8 m/s dolly towards the
-    # mouth: the last cars stream past and vanish into the mountain, the wake stirs leaves and dust, the portal
-    # stays dark and still; the film fades out. Continuous in time with S9 (cut 3.2 s after its start).
-    s9_0 = 4450 - V * 2.6
-    def _sx_cam(t):
-        return _rail(A.TUNNEL_S - 85 + 0.8 * t, -5.2, 1.4)
-    shots.append(Shot("SX_portal_end", 5.2, s9_0 + V * 3.2, 28,
-                      "Finale: from the far cess in front of the portal, the last cars disappear into the mountain; the wake settles; fade out",
-                      _sx_cam, lambda t: _rail(A.TUNNEL_S - 2, 0.0, 3.6), fstop=5.6))
+        w = min(max((t - 1.3) / 2.6, 0.0), 1.0); w = w * w * (3 - 2 * w)
+        return _rail(4366 + 27 * t + 150, 2.0 + 34.0 * w, 1.0 + 6.0 * w)
+    shots.append(Shot("S9_reveal", 4.3, s9_0, 24,
+                      "Drone in the mouth of the cutting: the train shoots out below the lens in slow motion, then streaks out over the river towards the sun",
+                      _s9_cam, _s9_aim, fstop=8, ramp=(1.15, 1.45, 0.20, 0.14, 0.24)))
+    # SX finale (v4): a drone south of the bridge, level with the train as it crosses against the low sun; while the
+    # train disappears between the peaks the camera sinks 34 m to the water, past a moored bamboo raft, and comes to rest.
+    def _sx(t):
+        w = min(max(t / 7.6, 0.0), 1.0); w = w * w * (3 - 2 * w); a = RIVER.TH + math.radians(16.0 + 11.0 * w); p = math.radians(-3.2 + 8.4 * w)
+        c = np.array([*RIVER.xy(4488.0 + 92.0 * w, -88.0 - 18.0 * w), RIVER.WATER_Z + 36.0 - 34.2 * w])
+        return c, c + 300.0 * np.array([math.cos(a) * math.cos(p), math.sin(a) * math.cos(p), math.sin(p)])
+    shots.append(Shot("SX_river_end", 9.5, 4655.0, 28,
+                      "Finale: level with the train as it crosses the river into the low sun, then the camera sinks to the calm water while the train disappears between the peaks; fade out",
+                      lambda t: _sx(t)[0], lambda t: _sx(t)[1], fstop=8))
     return shots
 
 

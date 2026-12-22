@@ -177,10 +177,10 @@ def _fcurves(action):
 # exposure per shot (stops), like a camera operator opening up for shots inside the shaded cutting
 SKY_SUN = (0.6383, 7.27)                       # table_mountain_2_puresky: sun disc u, elevation (measured at 8k)
 # per-shot sun azimuth (compass deg): view azimuth -/+ 35-55 deg -> three-quarter back light (others: 260.3)
-SUN_AZ = {"S1": 240.0, "S2": 231.9, "S4": 96.0, "S8": 100.0}   # S3 tested both ways: lit from the north the massif forest turned whitish   # tested: back light washes the long lenses out
+SUN_AZ = {"S1": 240.0, "S2": 231.9, "S4": 96.0, "S8": 100.0, "S9": 52.0, "SX": 52.0}   # S3 tested both ways: lit from the north the massif forest turned whitish   # tested: back light washes the long lenses out
 # through km of haze (S4/S8) and whitens the far massif (S3): those get side-back / side light, S8 keeps the real sun
-SUN_LIFT = {"S1": 3., "S2": 2., "S3": 3., "S4": 3., "S8": 3., "S9": 3.}
-SHOT_EXPOSURE = {"S1": 0.3, "S2": 0.4, "S3": 0.4, "S4": -0.1, "S5": 0.4, "S6": -1.9, "S7": 0.4, "S8": -0.15, "S9": -0.25, "SX": 0.45}   # v3 look pass: S5 console crush, SX readable ending   # S9: fully sunlit top-down view (+0.6 bleached the grass to sand)
+SUN_LIFT = {"S1": 3., "S2": 2., "S3": 3., "S4": 3., "S8": 3.}
+SHOT_EXPOSURE = {"S1": 0.3, "S2": 0.4, "S3": 0.4, "S4": -0.1, "S5": 0.4, "S6": -1.9, "S7": 0.4, "S8": -0.15, "S9": -0.2, "SX": -0.2}   # v3 look pass: S5 console crush, SX readable ending   # S9: fully sunlit top-down view (+0.6 bleached the grass to sand)
 
 
 def key_shutter(scene, shots, t_fast=1.0 / 2000.0):
@@ -209,7 +209,7 @@ def key_shutter(scene, shots, t_fast=1.0 / 2000.0):
 
 # camera white balance per shot, like a DP setting the camera for the light it shoots in: the cutting shots lie
 # in shade lit by the blue morning sky (~8000 K), so they are balanced for shade instead of rendering cold navy
-SHOT_WB = {"S7": 7000.0, "S9": 6500.0, "SX": 6800.0}
+SHOT_WB = {"S7": 7000.0}
 
 
 def key_shot_exposure(scene, shots):
@@ -227,11 +227,11 @@ def key_shot_exposure(scene, shots):
             w = min(max((t - 2.55) / 0.35, 0.0), 1.0); w = w * w * (3 - 2 * w)
             scene.view_settings.exposure = SHOT_EXPOSURE["S7"] + 1.5 * w
             scene.view_settings.keyframe_insert("exposure", frame=f)
-    # the finale fades to black over its last 1.25 s (per-frame keys, so CONSTANT interpolation is fine)
+    # the finale fades to black over its last 1.8 s (per-frame keys, so CONSTANT interpolation is fine)
     sx = [(sh, f0, f1) for sh, f0, f1 in SH.timeline(shots) if sh.name.startswith("SX")]
     if sx:
         sh, f0, f1 = sx[0]
-        n = 30
+        n = 44
         for k in range(n + 1):
             scene.view_settings.exposure = SHOT_EXPOSURE["SX"] - 10.0 * (k / n) ** 1.6
             scene.view_settings.keyframe_insert("exposure", frame=f1 - n + k)
@@ -242,7 +242,7 @@ def key_shot_exposure(scene, shots):
                     kp.interpolation = "CONSTANT"
 
 
-FOCUS = {"S1": 760.0, "S2": 45.0, "S3": "Car3", "S4": "nose", "S5": 120.0, "S6": 9.5, "S7": 4.2, "S8": "nose", "S9": 60.0, "SX": 80.0}
+FOCUS = {"S1": 760.0, "S2": 45.0, "S3": "Car3", "S4": "nose", "S5": 120.0, "S6": 9.5, "S7": 4.2, "S8": "nose", "S9": 150.0, "SX": 260.0}
 
 
 def make_cameras(scene, shots, res):
@@ -332,7 +332,7 @@ def _train_aim(sh, t):
     return A.frame(np.array([sh.s_head(t)]), off)[0][0]
 
 
-def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None, pack=False, parts=("hills", "s2")):
+def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None, pack=False, parts=("hills", "river", "s2")):
     t0 = time.time()
     q = QUALITY[quality]
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -353,8 +353,8 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
 
     log("sky + haze")
     # v3: late-afternoon golden light, sun 19 deg high in the WSW (measured from the HDRI: u 0.6004, 19.1 deg),
-    # turned so it shines straight down the cutting onto the portal and lights the eastbound views from behind.
-    # (v1/v2 used a 4.6 deg sunrise: the cutting, portal and finale sat in deep blue shade.)
+    # turned so it shines straight down the cutting and lights the eastbound views from behind.
+    # (v1/v2 used a 4.6 deg sunrise: the cutting sat in deep blue shade.)
     # (v3) cumulus sky (table_mountain_2, sun measured at 8k: u 0.6383, 7.3 deg) instead of the cloudless puresky:
     # the flat blue sky made every wide shot read synthetic. Low golden-hour sun, warmer and weaker (air mass).
     sun, sun_dir = W.build_sky(sc, os.path.join(assets, "hdri", "table_mountain_2_puresky_8k.hdr"),
@@ -374,17 +374,20 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
     mats = dict(terrain=W.terrain_material(tex, pimg))
     far, strip = W.build_terrain(cw, mats)
     W.build_river(cw)
+    from . import river as RV
+    banks = RV.build_water(cw, assets)
     from . import valley as VY
-    W.build_roads(cw, tex, VY.hamlet_discs())
+    W.build_roads(cw, tex, VY.hamlet_discs(river=False))
 
     log("infrastructure")
     ci = bl.collection("Railway")
     infra.build_viaduct(ci, tex)
     infra.build_piers(ci, tex, lambda x, y: float(W.natural_ground(np.array([x]), np.array([y]))[0]))
-    infra.build_track(ci, tex, A.S_MIN + 20, A.TUNNEL_S + 280)
+    infra.build_track(ci, tex, A.S_MIN + 20, A.LINE_END)
     infra.build_noise_barriers(ci, 3260.0, 3500.0)       # clear of the S4 and S8 nose shots
-    ocs = infra.build_ocs(ci, A.S_MIN + 30, A.TUNNEL_S + 270)
-    build_tunnel(ci, tex)
+    ocs = infra.build_ocs(ci, A.S_MIN + 30, A.LINE_END - 10)
+    from . import river as RV
+    RV.build_bridge(ci, tex)
     infra.build_furniture(ci, lambda x, y: float(W.natural_ground(np.array([x]), np.array([y]))[0]))
     infra.build_cutting_details(ci, tex)
     infra.build_signs(ci, texdir)
@@ -393,7 +396,9 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
     from . import props as PR
     PR.power_lines(cw)
     if veg:
-        if "hills" in parts: VY.build_hills(cw, assets, land["lib"], _sightline_mask, log)
+        if "river" in parts: RV.build(cw, assets, tex, land, banks, log)
+        if "hills" in parts: models = VY.build_hills(cw, assets, land["lib"], _sightline_mask, log)
+        if "river" in parts and "hills" in parts: log("  river banks", RV.bank_plants(cw, land["lib"], [models[k] for k in ("grass1", "grass2", "grass3", "weed") if k in models], banks))
         if "s2" in parts: VY.build_s2(cw, assets, land["lib"], land["plots"], land["plots"].z, log)
 
     log("train")
@@ -438,94 +443,6 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
     return sc
 
 
-def build_tunnel(coll, tex):
-    """Double-track HSR tunnel (horseshoe, ~100 m2) with an oblique 'hat-brim' portal."""
-    con = infra.concrete("PortalConcrete", tex.get("concrete"), (0.88, 0.87, 0.84), 0.22)
-    R = 6.8
-    prof_out, prof_in = [], []
-    for k in range(25):
-        a = math.radians(-10 + 200 * k / 24)
-        prof_out.append(((R + 0.7) * math.cos(a), 1.2 + (R + 0.7) * math.sin(a)))
-        prof_in.append((R * math.cos(a), 1.2 + R * math.sin(a)))
-    prof = prof_out + prof_in[::-1]
-    o = infra.sweep("TunnelLining", [(y, z - 0.9) for y, z in prof], A.TUNNEL_S - 10, A.TUNNEL_S + 290, 2.0, coll=coll, mat=con, closed=True)
-    # oblique cut: push the lower front vertices back into the hill (hat-brim portal ~ 1:1.5 slope)
-    me = o.data
-    s0 = A.TUNNEL_S - 10
-    co = np.zeros(len(me.vertices) * 3); me.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
-    s_v, lat_v = A.nearest_s(co[:, 0], co[:, 1])
-    front = s_v < s0 + 1.0
-    h = co[:, 2] - (A.RAIL_Z - 0.9)
-    shift = np.clip(10.0 - h * 0.75, 0, 10.0)
-    th = A.heading(s_v)
-    co[front, 0] += np.cos(th[front]) * shift[front]; co[front, 1] += np.sin(th[front]) * shift[front]
-    me.vertices.foreach_set("co", co.ravel()); me.update()
-    wing_walls(coll, con, R + .7)
-    # (v3) portal dressing for the finale: granite name plaque on the hood crown (gold characters), a concrete
-    # collar band along the oblique edge, and the row of wall lamps every 25 m fading into the dark
-    from .trainparts import box, setmat
-    import os as _os
-    font = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
-    plq = infra._sign_material("TunnelName", "桂 岭 隧 道" if _os.path.exists(font) else "GUILING TUNNEL", (1024, 256),
-                               bg=(22, 22, 24), fg=(214, 176, 92), font=font if _os.path.exists(font) else None, border=True,
-                               texdir=_os.path.join(_os.path.dirname(tex["concrete"]["diff"]), "..", "..", "signs"))
-    O, T, N, U = infra._frames_flat(np.array([A.TUNNEL_S - 5.2]))
-    O, T, N = O[0], T[0], N[0]
-    top = (A.RAIL_Z - 0.9) + 1.2 + R + 0.7
-    pl = infra._plate("TunnelPlaque", 4.6, 1.15, plq, coll)
-    pl.location = tuple(O + np.array([0, 0, top - O[2] + 0.35]))
-    pl.rotation_euler = (0, 0, math.atan2(T[1], T[0]) - math.pi / 2)        # faces the approaching train (-T)
-    base_m = infra.concrete("PlaqueBase", tex.get("concrete"), (0.7, 0.69, 0.66), 0.3)
-    back_m = infra.concrete("PlaqueBack", tex.get("concrete"), (0.58, 0.57, 0.54), 0.32)
-    # Solid stone/concrete backing slab behind the thin plaque (+T = tunnel side): hides rear from S9 above portal
-    # with 1 cm clearance behind the front face (zero Z-fighting) while leaving front text untouched for SX.
-    bk = setmat(box("TunnelPlaqueBack", (0.24, 4.72, 1.20), (0, 0, 0), coll), back_m)
-    bk.location = tuple(O + T * 0.13 + np.array([0, 0, top - O[2] + 0.35 + 0.60]))
-    bk.rotation_euler = (0, 0, math.atan2(T[1], T[0]))
-    b = setmat(box("TunnelPlaqueBase", (0.5, 5.0, 0.4), (0, 0, 0), coll), base_m)
-    b.location = tuple(O + np.array([0, 0, top - O[2] + 0.15])); b.rotation_euler = (0, 0, math.atan2(T[1], T[0]))
-    lamp = M.principled("TunnelLamp", (1.0, 0.85, 0.6), 0.0, 0.3, emission=(1.0, 0.82, 0.55), estrength=40.0)
-    for s_l in np.arange(A.TUNNEL_S + 12, A.TUNNEL_S + 290, 25):
-        Ol, Tl, Nl, Ul = infra._frames_flat(np.array([s_l]))
-        for side in (-1, 1):
-            p_ = Ol[0] + Nl[0] * side * (R - 0.25) + np.array([0, 0, 4.2])
-            lb = setmat(box(f"TunLamp{int(s_l)}_{side}", (0.6, 0.12, 0.12), tuple(p_), coll), lamp)
-            lb.rotation_euler = (0, 0, math.atan2(Tl[0][1], Tl[0][0]))
-    # interior lights every 50 m (dim)
-    for s in np.arange(A.TUNNEL_S + 40, A.TUNNEL_S + 290, 50):
-        ld = bpy.data.lights.new(f"TunLight{s:.0f}", "POINT"); ld.energy = 60; ld.color = (1.0, 0.85, 0.6); ld.shadow_soft_size = 0.2
-        lo = bpy.data.objects.new(f"TunLight{s:.0f}", ld); coll.objects.link(lo)
-        p = infra._frames_flat(np.array([s]))[0][0]
-        lo.location = (p[0], p[1], p[2] + 5.5)
-    return o
-
-
-def wing_walls(coll, con, Ro):
-    """Retaining walls either side of the oblique hood (top follows the 1:1 hillside), and earth filled in behind the hood."""
-    S = A.TUNNEL_S; ss = np.arange(S - 19.0, S + 1.5, .5); O, T, N, U = infra._frames_flat(ss); z0 = A.RAIL_Z - .9 + 1.2; bot = A.RAIL_Z - 1.6
-    fill = []
-    for sd in (-1, 1):
-        zt = np.array([W.ground(np.array([o[0] + n[0] * sd * 8.3]), np.array([o[1] + n[1] * sd * 8.3]))[0] for o, n in zip(O, N)]); top = np.maximum(zt + .28, A.RAIL_Z - .3); V, F = [], []
-        for i in range(len(ss)):
-            for lat, z in ((7.05, bot), (7.05, top[i]), (7.0, top[i]), (7.0, top[i] + .16), (8.05, top[i] + .16), (8.05, top[i] - .7)): q = O[i] + N[i] * sd * lat; V.append((q[0], q[1], z))
-        for i in range(len(ss) - 1):
-            for k in range(5): a = i * 6 + k; f = (a, a + 1, a + 7, a + 6); F.append(f if sd < 0 else f[::-1])
-        for i in (0, len(ss) - 1): F.append(tuple(range(i * 6, i * 6 + 6)))
-        ob = W.new_mesh_object(f"WingWall{sd:+d}", np.array(V), F, coll, smooth=False); ob.data.materials.append(con); ob.data.uv_layers.new(name="UVMap"); uv = [(ss[v // 6], V[v][2]) for f in F for v in f]; ob.data.uv_layers[0].data.foreach_set("uv", np.array(uv, np.float32).ravel())
-        if sd > 0:                                                  # invert: the floor under the track from the cutting into the bore
-            sf = np.arange(S - 18.0, S + 292.0, 4.0); Of, Tf, Nf, Uf = infra._frames_flat(sf); V = [tuple(np.array([*(o[:2] + n[:2] * q), A.RAIL_Z - .87])) for o, n in zip(Of, Nf) for q in (-7.3, 7.3)]; F = [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(len(sf) - 1)]
-            ob = W.new_mesh_object("TunnelInvert", np.array(V), F, coll, smooth=False); ob.data.materials.append(con); ob.data.uv_layers.new(name="UVMap").data.foreach_set("uv", np.array([(sf[v // 2], (v % 2) * 14.6) for f in F for v in f], np.float32).ravel())
-        V, F = [], []                                              # backfill between the hillside and the round shoulder of the hood
-        for i in range(len(ss)):
-            z = zt[i]; h = z - (A.RAIL_Z - .9); s_front = S - 10 + float(np.clip(10 - h * .75, 0, 10)); li = math.sqrt(max(Ro ** 2 - (z - z0) ** 2, 0.)) if z > z0 else Ro
-            if ss[i] < s_front + .2: li = 7.6
-            for lat, dz in ((8.6, .05), (8.0, .02), ((8 + li) / 2, -.05), (li - .25, -.12)): q = O[i] + N[i] * sd * lat; V.append((q[0], q[1], z + dz))
-        for i in range(len(ss) - 1):
-            for k in range(3): a = i * 4 + k; f = (a, a + 1, a + 5, a + 4); F.append(f if sd > 0 else f[::-1])
-        ob = W.new_mesh_object(f"PortalFill{sd:+d}", np.array(V), F, coll, smooth=True); fill.append(ob)
-    return fill
-
-
 def _sightline_mask(p, clear=9.0):
     """False for points close to any static camera's line of sight (and around the camera)."""
     keep = np.ones(len(p), bool)
@@ -555,7 +472,7 @@ def main():
     ap.add_argument("--assets", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--quality", default="preview"); ap.add_argument("--no-veg", action="store_true")
     ap.add_argument("--texdir", default=None); ap.add_argument("--pack", action="store_true")
-    ap.add_argument("--samples", type=int, default=None); ap.add_argument("--parts", default="hills,s2")
+    ap.add_argument("--samples", type=int, default=None); ap.add_argument("--parts", default="hills,river,s2")
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     if a.samples:
         QUALITY[a.quality]["samples"] = a.samples

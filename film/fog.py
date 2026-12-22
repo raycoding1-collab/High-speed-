@@ -37,7 +37,10 @@ def _group(sun_dir, s_mist, h_mist, s_haze, h_haze, h0, amb, sun_col, g):
             else:
                 L(v, n.inputs[i])
         return n.outputs[0]
-    d = cam.outputs["View Distance"]
+    # camera rays: distance to the lens.  Reflected and bounced rays: length of that leg of the path (with the camera
+    # distance the haze was computed far below the ground and laid a pale brown veil over every reflection)
+    lp = N.new("ShaderNodeLightPath"); ic = lp.outputs["Is Camera Ray"]
+    d = m("ADD", m("MULTIPLY", cam.outputs["View Distance"], ic), m("MULTIPLY", lp.outputs["Ray Length"], m("SUBTRACT", 1.0, ic)))
     sp = N.new("ShaderNodeSeparateXYZ"); L(geo.outputs["Position"], sp.inputs[0])
     si = N.new("ShaderNodeSeparateXYZ"); L(geo.outputs["Incoming"], si.inputs[0])
     hp = m("SUBTRACT", sp.outputs["Z"], h0)
@@ -101,5 +104,5 @@ def apply(scene, sun_dir, s_mist=0.0012, h_mist=10.0, s_haze=0.00008, h_haze=900
         mat["fogged"] = 1
         # the fog term is an emission closure: without this Cycles puts every triangle of the scene in its light tree
         # (measured: +5 GB and 18 s per frame here) and wastes light samples on haze
-        if not mat.name.startswith(("Tunnel", "TunLamp", "LampLED")): mat.cycles.emission_sampling = "NONE"
+        if not mat.name.startswith("LampLED"): mat.cycles.emission_sampling = "NONE"
     return n

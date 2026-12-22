@@ -1,6 +1,6 @@
 """Landscape: Guangxi-style tower karst valley at golden hour (bpy).
 
-Terrain = natural ground (valley floor + hill massif at the tunnel end) modified by the railway
+Terrain = natural ground (valley floor + the ridge the cutting runs through, then the river valley of film/river.py) modified by the railway
 formation (cut / fill) along the alignment.  Karst towers are separate meshes.  Vegetation is
 scattered with geometry nodes (Poly Haven CC0 models near cameras, procedural crowns mid-field).
 """
@@ -15,6 +15,7 @@ from . import specs as S
 from .bl import new_mesh_object, grid_faces
 
 RNG_SEED = 7
+CORRIDOR_S1 = 4580.0      # ... and ends on the river bank
 CORRIDOR_S0 = 3300.0      # dense corridor terrain only where the earthworks are (viaduct section uses the far grid)
 
 # karst towers (x, y, height, base radius) - placed off the line, layered for depth
@@ -78,7 +79,8 @@ RIVER_X = lambda t: 1650 + 120 * np.sin(t / 380) + 60 * np.sin(t / 150 + 1)
 
 
 def _river_dist4(x, y):
-    return np.abs(x - RIVER_X(np.asarray(y) + 500))
+    from . import river as RV
+    return np.minimum(np.abs(x - RIVER_X(np.asarray(y) + 500)), RV.dist4(x, y))
 
 
 def river_depression(x, y):
@@ -92,18 +94,19 @@ def river_depression(x, y):
 def natural_ground(x, y):
     x = np.asarray(x, float); y = np.asarray(y, float)
     valley = 1.5 * _noise2(x, y, 400, 1) + 0.6 * _noise2(x, y, 90, 2)
-    # hill massif swallowing the tunnel (centred beyond the portal), with karst character
-    s_t = A.TUNNEL_S
+    # wooded ridge the cutting runs through (it breaks off at the river, see river.shape), with karst character
+    s_t = A.CUT_END
     tx, ty = A.xy(s_t + 380)
     d = np.sqrt((x - tx) ** 2 + ((y - ty) * 0.8) ** 2)
     massif = 165 * np.clip(1 - (d / 760) ** 2.0, 0, 1) ** 0.75 + 22 * _noise2(x, y, 60, 3) * np.clip(1 - d / 800, 0, 1)
-    # v3: break the smooth dome skyline into karst knobs and saddles (only over the summit, d < 420-520 m, i.e.
-    # behind the portal: the cutting, the portal face and the tunnel cover keep their v2 shape)
+    # v3: break the smooth dome skyline into karst knobs and saddles (only over the summit, d < 420-520 m)
     core = np.clip((520 - d) / 100, 0, 1)
     massif = massif + core * (55 * np.clip(_noise2(x, y, 170, 7) + 0.1, 0, None) ** 1.4 + 18 * _noise2(x, y, 75, 8))
     # foothills rising above rail level from ~s=3850 so the line runs in a cutting before the tunnel
     rise = np.clip((x - 3450) / 550, 0, 1) ** 1.3 * 44 * (1 + 0.25 * _noise2(x, y, 250, 4))
-    return 1.2 + valley + rise + river_depression(x, y) + massif
+    from . import river as RV
+    u = RV.uv(x, y)[0]; massif = massif * (1 - .60 * np.clip((u - 4190.) / 170., 0, 1))          # lower towards the river: the sun reaches the mouth of the cutting
+    return RV.shape(x, y, 1.2 + valley + river_depression(x, y), rise + massif)
 
 
 def formation(s, lat, g):
@@ -111,30 +114,20 @@ def formation(s, lat, g):
     form_z = A.RAIL_Z - 0.85                 # formation level below rail
     half = 7.0                               # formation half width (double track + cess + ditch)
     out = g.copy()
-    # (v3) the 1:1 portal face now runs on until it meets the natural hill (~190 m above the portal): ending it at
-    # TUNNEL_S + 80 left a 120 m vertical wall that the western sun lit up as a pale scar over the hill
-    on = (s > A.VIADUCT[1] - 20) & (s < A.TUNNEL_S + 260)
+    on = (s > A.VIADUCT[1] - 20) & (s < A.BRIDGE[0] + 60)
     al = np.abs(lat)
     # cutting slope 1:1 (soil) / embankment slope 1:1.5
     ex = np.maximum(al - half, 0)
-    fd = np.maximum(s - (A.TUNNEL_S - 14.0), 0.0)            # 1:1 portal face above the tunnel, benched like the side walls
-    ft = np.floor(fd / 10.0)
-    face = ft * 8.0 + np.minimum(fd - ft * 10.0, 8.0)
-    form_z = form_z + face
+    past = np.maximum(s - A.BRIDGE[0], 0.0)                  # beyond the abutment: a stone-pitched cone under the first span
+    form_z = form_z - 4.6 * np.clip(past / 1.0, 0, 1)
     tier = np.floor(ex / 10.0)                       # 1:1 slope, 2 m bench every 8 m of height
     cut = form_z + tier * 8.0 + np.minimum(ex - tier * 10.0, 8.0)
-    fill = form_z - np.maximum(al - half, 0) / 1.5
-    target = np.where(g > form_z, np.minimum(g, cut), np.where(face > 0, g, np.maximum(g, fill)))   # the face only ever cuts
+    fill = form_z - np.hypot(np.maximum(al - half, 0), past) / 1.5
+    target = np.where(g > form_z, np.minimum(g, cut), np.maximum(g, fill))
     # ditches at the cutting toe
-    ditch = (al > half - 1.2) & (al < half - 0.3) & (g > form_z)
+    ditch = (al > half - 1.2) & (al < half - 0.3) & (g > form_z) & (past <= 0)
     target = np.where(ditch, target - 0.5, target)
-    # (v3) the slope over the portal is uneven (settled fill, erosion rills), not a planar 220 m sheet: low-amplitude
-    # relief well above the lattice / portal hood (z > rail + 18) so nothing built sits on it
-    bump = (np.sin(0.23 * s + 1.3 * np.sin(0.05 * lat)) * np.sin(0.31 * lat + 0.7) + 0.6 * np.sin(0.71 * s - 0.53 * lat + 2.0)
-            + 0.35 * np.sin(1.9 * s + 1.4 * lat))
-    rel = np.clip((target - (A.RAIL_Z + 18.0)) / 10.0, 0, 1) * (face > 0) * (target < g - 0.5)
-    target = target + 0.55 * bump * rel
-    w = np.clip((s - (A.VIADUCT[1] - 20)) / 30, 0, 1) * np.clip((A.TUNNEL_S + 260 - s) / 40, 0, 1)
+    w = np.clip((s - (A.VIADUCT[1] - 20)) / 30, 0, 1) * np.clip((A.BRIDGE[0] + 60 - s) / 20, 0, 1)
     w = w * np.clip((160.0 - al) / 25.0, 0, 1)      # meet the far terrain exactly at the strip edge (was a 28 m step)
     out = np.where(on, g * (1 - w) + target * w, g)
     return out
@@ -151,17 +144,19 @@ def ground(x, y):
 def build_terrain(coll, mats):
     """Far terrain grid (hole along the corridor) + dense corridor strip."""
     # far grid
-    xs = np.concatenate([np.arange(-4000, -300, 30.0), np.arange(-300, 3600, 12.0), np.arange(3600, 8000.1, 30.0)])
-    ys = np.concatenate([np.arange(-4500, -900, 30.0), np.arange(-900, 900, 12.0), np.arange(900, 5000.1, 30.0)])
+    xs = np.concatenate([np.arange(-4000, -300, 30.0), np.arange(-300, 3600, 12.0), np.arange(3600, 4260, 20.0), np.arange(4260, 5800, 9.0), np.arange(5800, 8000, 30.0), np.arange(8000, 12500.1, 90.0)])
+    ys = np.concatenate([np.arange(-4500, -900, 30.0), np.arange(-900, 1700, 12.0), np.arange(1700, 5000.1, 30.0)])
     X, Y = np.meshgrid(xs, ys, indexing="xy")
     Z = natural_ground(X, Y)
     Z = Z - 0.34 * np.clip((8.0 - Z) / 1.5, 0, 1)                      # v4: the plots (film/land.py) lie on top of this
+    from . import river as RV
+    Z = Z - RV.under_bank(X, Y)
     s, lat = A.nearest_s(X.ravel(), Y.ravel())
     s = s.reshape(X.shape); lat = lat.reshape(X.shape)
     V = np.stack([X, Y, Z], -1).reshape(-1, 3)
     ny, nx = X.shape
     faces = []
-    inside = (np.abs(lat) < 150) & (s > CORRIDOR_S0 + 10) & (s < A.S_MAX - 10)
+    inside = (np.abs(lat) < 150) & (s > CORRIDOR_S0 + 10) & (s < CORRIDOR_S1 - 10)
     for j in range(ny - 1):
         for i in range(nx - 1):
             if inside[j, i] and inside[j + 1, i + 1] and inside[j, i + 1] and inside[j + 1, i]:
@@ -173,20 +168,18 @@ def build_terrain(coll, mats):
     # corridor strip
     lats = np.array(sorted(set(np.round(np.concatenate([
         -np.geomspace(6.0, 160, 34), np.geomspace(6.0, 160, 34), np.linspace(-5.5, 5.5, 8)]), 3))))
-    ss = np.arange(CORRIDOR_S0, A.S_MAX - 5, 2.0)
+    ss = np.arange(CORRIDOR_S0, CORRIDOR_S1, 2.0)
     th = A.heading(ss); cx, cy = A.xy(ss)
     PX = cx[:, None] - np.sin(th)[:, None] * lats[None, :]
     PY = cy[:, None] + np.cos(th)[:, None] * lats[None, :]
     G = natural_ground(PX, PY)
     G = formation(np.repeat(ss[:, None], len(lats), 1), np.repeat(lats[None, :], len(ss), 0), G)
+    G = G - RV.under_bank(PX, PY)
     V = np.stack([PX, PY, G], -1).reshape(-1, 3)
     n = len(lats)
     faces = []
     for i in range(len(ss) - 1):
         for j in range(n - 1):
-            # leave the tunnel bore open: the lining tube (outer radius 7.5 m) closes the hole
-            if A.TUNNEL_S - 14.01 <= ss[i] < A.TUNNEL_S - 3.0 and abs(lats[j]) < 7.3 and abs(lats[j + 1]) < 7.3:
-                continue
             a = i * n + j
             faces.append((a, a + n, a + n + 1, a + 1))       # wound so normals point up
     nlat = len(lats)
@@ -198,13 +191,10 @@ def build_terrain(coll, mats):
     strip = new_mesh_object("TerrainCorridor", V, faces, coll, smooth=True, uvs=np.array(uv))
     nat = natural_ground(PX, PY).ravel()
     S2d = np.repeat(ss[:, None], n, 1).ravel(); L2d = np.repeat(lats[None, :], len(ss), 0).ravel()
-    cutm = ((nat > V[:, 2] + 0.3) & (np.abs(L2d) > 7.2) & (S2d > A.VIADUCT[1]) & (S2d < A.TUNNEL_S + 5)
+    cutm = ((nat > V[:, 2] + 0.3) & (np.abs(L2d) > 7.2) & (S2d > A.VIADUCT[1]) & (S2d < A.BRIDGE[0] + 5)
             & (V[:, 2] < A.RAIL_Z + 15.0)).astype(np.float32)
     at = strip.data.attributes.new("cutmask", "FLOAT", "POINT"); at.data.foreach_set("value", cutm)
-    # (v3) include the 1:1 portal face over the tunnel (|lat| < 7.2): unflagged it fell back to bare limestone and
-    # showed as a pale scar on the hill in the sun
-    cutz = ((nat > V[:, 2] + 0.3) & ((np.abs(L2d) > 7.2) | (S2d > A.TUNNEL_S - 16.0)) & (S2d > A.VIADUCT[1])
-            & (S2d < A.TUNNEL_S + 260)).astype(np.float32)
+    cutz = ((nat > V[:, 2] + 0.3) & (np.abs(L2d) > 7.2) & (S2d > A.VIADUCT[1]) & (S2d < A.BRIDGE[0] + 60)).astype(np.float32)
     az = strip.data.attributes.new("cutzone", "FLOAT", "POINT"); az.data.foreach_set("value", cutz)
     strip.data.materials.append(mats["terrain"])
     return far, strip

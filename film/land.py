@@ -60,7 +60,7 @@ def _inset(P, g):
     return np.array(Q)
 
 
-def _river_dist(x, y): return np.abs(x - W.RIVER_X(y + 500))
+def _river_dist(x, y): return W._river_dist4(x, y)
 
 
 def focus_points():
@@ -68,7 +68,7 @@ def focus_points():
     from . import shots as SH
     P = []
     for sh in SH.build_shots():
-        if sh.name[:2] in ("S1", "S2", "S3", "S4", "S8"):
+        if sh.name[:2] in ("S1", "S2", "S3", "S4", "S8", "S9", "SX"):
             for t in np.linspace(0, sh.sim_dur, 9): P.append(np.asarray(sh.cam_fn(t))[:2])
         if sh.name[:2] in ("S5", "S6"):
             for t in np.linspace(0, sh.sim_dur, 25): P.append(np.array(A.xy(sh.s_head(t) - 40)))
@@ -85,9 +85,9 @@ def cam_dist(x, y, F):
 class Plots:
     """All plots: lists of warped outlines, kinds, levels, local axes; plus tracks and ditches."""
 
-    def __init__(self, seed=5, hamlets=(), only=None):
+    def __init__(self, seed=5, hamlets=(), only=None, box=None):
         self.rng = rng = np.random.default_rng(seed); self.F = focus_points(); self.outline, self.kind, self.h, self.axis, self.dist, self.rnd, self.gaps, self.centre, self.tracks = [], [], [], [], [], [], [], [], []
-        x0, x1, y0, y1 = BOX; stack = [(np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], float), [0.] * 4)]; leaves = []
+        self.box = x0, x1, y0, y1 = box or BOX; stack = [(np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], float), [0.] * 4)]; leaves = []
         while stack:
             P, g = stack.pop(); a = _area(P); c = P.mean(0); d = float(cam_dist(c[0], c[1], self.F)); goal = 880 if d < 900 else (1500 if d < 1700 else 4200)
             q = P - c; w, v = np.linalg.eigh(q.T @ q); long_, wide = v[:, 1], v[:, 0]; ext = np.ptp(q @ long_), np.ptp(q @ wide)
@@ -100,7 +100,7 @@ class Plots:
             for Q, G in parts:
                 if len(Q) > 2: stack.append((Q, G))
         N = np.array([len(l[0]) for l in leaves]); C = np.array([l[0].mean(0) for l in leaves]); Cw = warp(C); X, Y = Cw[:, 0], Cw[:, 1]
-        ok = (_river_dist(X, Y) > 40) & (W.natural_ground(X, Y) < 7.5) & (X < 3560)
+        ok = (_river_dist(X, Y) > 40) & (W.natural_ground(X, Y) < 7.5) & (X < (3560 if box is None else 1e9))
         for (tx, ty, H, R) in W.TOWERS: ok &= np.hypot(X - tx, Y - ty) > R * .55
         for h in hamlets: ok &= np.hypot((X - h[2]), (Y - h[3])) > h[4]
         if only is not None: ok &= only(X, Y)
@@ -120,7 +120,7 @@ class Plots:
         self.h = np.array(self.h); self.kind = np.array(self.kind); self.dist = np.array(self.dist); self.centre = np.array(self.centre); self.rnd = np.array(self.rnd)
         from . import shots as SH                                  # S2 stands in a harvested paddy
         q = [s for s in SH.build_shots() if s.name.startswith('S2')][0]; c, a = np.asarray(q.cam_fn(0.), float)[:2], np.asarray(q.aim_fn(0.), float)[:2]; f = (a - c) / np.linalg.norm(a - c)
-        if len(self.centre): self.kind[np.hypot(*(self.centre - c - f * 14).T) < 30] = 0
+        if len(self.centre) and box is None: self.kind[np.hypot(*(self.centre - c - f * 14).T) < 30] = 0
         self._raster()
 
     @staticmethod
@@ -135,7 +135,7 @@ class Plots:
     def _raster(self, res=1.0):
         """Plot index map (1 m) for neighbour levels and point queries."""
         from PIL import Image, ImageDraw
-        self.res = res; self.w, self.hh = int((BOX[1] - BOX[0] + 400) / res), int((BOX[3] - BOX[2] + 400) / res); self.org = np.array([BOX[0] - 200, BOX[2] - 200]); im = Image.new("I", (self.w, self.hh), 0); d = ImageDraw.Draw(im)
+        self.res = res; B = self.box; self.w, self.hh = int((B[1] - B[0] + 400) / res), int((B[3] - B[2] + 400) / res); self.org = np.array([B[0] - 200, B[2] - 200]); im = Image.new("I", (self.w, self.hh), 0); d = ImageDraw.Draw(im)
         for i, Q in enumerate(self.outline): d.polygon([tuple(p) for p in (Q - self.org) / res], fill=i + 1)
         self.map = np.asarray(im, np.int32)
 
@@ -303,7 +303,7 @@ def field_materials(assets):
     # valley scrub: ground between the plots, track shoulders, river banks
     m, g = start("ValleyScrub"); a = tint(g, tex(g, "leafy_grass", 3.7, vec=g.P), (.36, .42, .17)); b = tint(g, tex(g, "withered_grass", 5.3, vec=g.P), (.58, .47, .28)); n = g.noise(g.P, .10, 5, .66); c = g.mix(g.rng(n, .40, .60), a, b); c = g.mix(g.rng(g.noise(g.P, .3, 4, .7), .56, .68, 0, .7), c, tint(g, tex(g, "brown_mud_dry", 3.1, vec=g.P), (.6, .5, .4))); z = g.n("ShaderNodeSeparateXYZ"); g.L(g.P, z.inputs[0]); far = g.mix(g.rng(g.noise(g.P, .012, 5, .7), .35, .65), (.085, .080, .035), (.17, .135, .070)); cd = g.n("ShaderNodeCameraData").outputs["View Distance"]; c = g.mix(g.rng(cd, 900, 2600), c, far)
     lit = g.mix(g.rng(g.noise(g.P, .5, 4, .7), .35, .65), tint(g, tex(g, "forest_leaves_03", 2.7, vec=g.P), (.75, .75, .50)), (.030, .040, .012)); c = g.mix(g.rng(g.m("ADD", z.outputs[2], g.m("MULTIPLY", g.m("SUBTRACT", n, .5), 5.)), 6.2, 8.6), c, lit); finish(g, c, n, .3); out["scrub"] = m
-    # cutting slopes and the hill over the portal: late-autumn turf, bleached grass, bare soil and rock ribs; litter outside the cut
+    # cutting slopes: late-autumn turf, bleached grass, bare soil and rock ribs; litter outside the cut
     m, g = start("CutGround"); a = tint(g, two(g, "leafy_grass", 2.1, 5.7), g.mix(g.noise(g.P, .05, 2), (.25, .33, .10), (.36, .36, .15))); b = tint(g, two(g, "withered_grass", 2.7, 7.1), (.40, .36, .20)); n = g.noise(g.P, .24, 6, .68); n2 = g.noise(g.P, 1.1, 5, .7); c = g.mix(g.rng(n, .40, .58), a, b); c = g.mix(g.rng(n2, .54, .70, 0, .6), c, tint(g, two(g, "brown_mud_dry", 1.9, 4.7), (.40, .34, .27)))
     nz = g.n("ShaderNodeSeparateXYZ"); g.L(g.n("ShaderNodeNewGeometry").outputs["Normal"], nz.inputs[0]); c = g.mix(g.m("MULTIPLY", g.rng(nz.outputs[2], .62, .50), g.rng(n2, .42, .56)), c, tint(g, tex(g, "aerial_rocks_02", 5.3, vec=g.P), (.75, .70, .62)))
     lit = g.mix(g.rng(g.noise(g.P, .5, 4, .7), .35, .65), tint(g, tex(g, "forest_leaves_03", 2.7, vec=g.P), (.75, .72, .48)), (.034, .042, .014)); cz = g.n("ShaderNodeAttribute", attribute_name="cutzone").outputs["Fac"]; c = g.mix(g.rng(g.m("ADD", cz, g.m("MULTIPLY", g.m("SUBTRACT", n, .5), .8)), .35, .65), lit, c); finish(g, c, g.m("ADD", n2, n), .22); out["cut"] = m
@@ -312,11 +312,11 @@ def field_materials(assets):
     return out
 
 
-def build_tracks(pl, coll, mats, max_d=1500.0):
+def build_tracks(pl, coll, mats, max_d=1500.0, only=None):
     """Dirt tracks (wide gaps) and irrigation ditches (narrow gaps) along the block boundaries."""
     b = _Buf(); w = _Buf(); lines = []
     TR = [q for q in pl.tracks if q[2][1] - q[2][0] >= 12]; M_ = [max(int((q[2][1] - q[2][0]) / 3.0), 2) for q in TR]; cuts = np.cumsum(M_)[:-1]
-    CC = warp(np.concatenate([o + t * np.linspace(s0, s1, m)[:, None] for (o, t, (s0, s1), g), m in zip(TR, M_)])); ZZ = W.natural_ground(CC[:, 0], CC[:, 1]); OK = (cam_dist(CC[:, 0], CC[:, 1], pl.F) < max_d) & (_river_dist(CC[:, 0], CC[:, 1]) > 24) & (ZZ < 7.5) & (CC[:, 0] < 3560)
+    CC = warp(np.concatenate([o + t * np.linspace(s0, s1, m)[:, None] for (o, t, (s0, s1), g), m in zip(TR, M_)])); ZZ = W.natural_ground(CC[:, 0], CC[:, 1]); OK = (cam_dist(CC[:, 0], CC[:, 1], pl.F) < max_d) & (_river_dist(CC[:, 0], CC[:, 1]) > 24) & (ZZ < 7.5) & ((CC[:, 0] < 3560) if only is None else only(CC[:, 0], CC[:, 1]))
     for (o, t, _s, gap), m, C, z, ok in zip(TR, M_, np.split(CC, cuts), np.split(ZZ, cuts), np.split(OK, cuts)):
         T = np.gradient(C, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True); N = np.stack([-T[:, 1], T[:, 0]], 1); L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]); lines.append((C[ok], gap))
         if gap > 2: prof = ((-1.9, -.05), (-1.25, .14), (-.72, .09), (0, .17), (.72, .09), (1.25, .14), (1.9, -.05)); B = b
