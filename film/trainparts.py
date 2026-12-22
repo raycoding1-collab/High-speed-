@@ -306,8 +306,8 @@ def build_roof_equipment(name, coll, car_length, panto=True):
 
 # ------------------------------------------------------------------ gangway, deflector, wiper
 def build_gangway(name, coll, length=0.62):
-    hs = TS.body_section()
-    ring = TS.full_ring(hs)
+    from . import nose as N
+    hs = N.body_section(); ring = np.concatenate([hs * [-1, 1], hs[::-1][1:-1]])
     c = np.array([0.0, 2.0])
     ring = (ring - c) * np.array([0.985, 0.985]) + c
     n = len(ring)

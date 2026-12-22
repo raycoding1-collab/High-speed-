@@ -12,6 +12,7 @@ import numpy as np
 
 from . import specs as S
 from . import trainshape as TS
+from . import nose as N
 from .bl import new_mesh_object, grid_faces
 
 GAP = 0.30           # half of the body-to-body gap closed by the gangway fairing
@@ -99,33 +100,52 @@ def _shell(name, X_st, sections, X_origin, L_uv, tip=False, cap_front=False, sha
     return new_mesh_object(name, np.array(verts), faces, coll, uvs=np.array(uvs), sharp_edges=sharp, creases=sharp)
 
 
+def _shell4(name, X_st, sections, X_origin, front_tip, creases=(), coll=None):
+    """Closed tube with mesh rows along the feature lines (film/nose.py); creases are real sharp edges."""
+    n = N.NSEC; m = 2 * n - 2; V = []; idx = []
+    for r, (X, hs) in enumerate(zip(X_st, sections)):
+        if front_tip and r == 0:
+            V.append((X_origin - X, 0.0, N.TIP_Z)); idx.append([0] * m); continue
+        base = len(V); ring = np.concatenate([hs * [-1, 1], hs[::-1][1:-1]])
+        V.extend((X_origin - X, float(p[0]), float(p[1])) for p in ring); idx.append(list(range(base, base + m)))
+    F = []
+    for r in range(len(X_st) - 1):
+        a, b = idx[r], idx[r + 1]
+        for j in range(m):
+            k = (j + 1) % m
+            F.append((a[j], b[k], b[j]) if a[j] == a[k] else (a[j], a[k], b[k], b[j]))
+    for r, flip in ((len(X_st) - 1, False),) + (() if front_tip else ((0, True),)):       # end walls, inside the gangway
+        c = len(V); V.append((X_origin - X_st[r], 0.0, 2.0))
+        F += [((idx[r][(j + 1) % m], idx[r][j], c) if not flip else (idx[r][j], idx[r][(j + 1) % m], c)) for j in range(m)]
+    sharp = []
+    for row, x0, x1 in creases:
+        for j in (N.IDX[row], (m - N.IDX[row]) % m):
+            sharp += [(idx[r][j], idx[r + 1][j]) for r in range(len(X_st) - 1) if X_st[r] >= x0 - 1e-4 and X_st[r + 1] <= x1 + 1e-4]
+    return new_mesh_object(name, np.array(V), F, coll, sharp_edges=sharp)
+
+
 def build_end_car_shell(name="CarEnd_shell", coll=None):
-    st = TS.stations_end_car()
-    sections = [TS.half_section(x) for x in st]
-    X_origin = S.END_FRONT_BOGIE_X + S.TRUCK_CENTRES / 2          # local x of the nose tip
-    led = TS.rails(st)["ledge"]
-    return _shell(name, st, sections, X_origin, S.END_CAR_LENGTH, tip=True, sharp_rows=led > 0.015, coll=coll)
+    st = N.stations(S.END_CAR_LENGTH - GAP)
+    return _shell4(name, st, [N.half_section(x) for x in st], S.END_FRONT_BOGIE_X + S.TRUCK_CENTRES / 2, True, N.CREASES, coll)
 
 
 def build_mid_car_shell(name="CarMid_shell", coll=None):
     L = S.MID_CAR_LENGTH
-    st = np.unique(np.concatenate([np.arange(GAP, L - GAP + 1e-6, 0.5), [L - GAP]]))
-    hs = TS.body_section()
-    return _shell(name, st, [hs] * len(st), L / 2, L, cap_front=True, coll=coll)
+    st = np.unique(np.concatenate([np.arange(GAP, L - GAP + 1e-6, 1.0), [L - GAP]]))
+    return _shell4(name, st, [N.body_section()] * len(st), L / 2, False, coll=coll)
 
 
 # ------------------------------------------------------------------ full trainset
 def bake_liveries(texdir):
-    from . import livery
-    import os
-    out = {}
-    for key, kind, kw in (("end", "end", {}), ("mid", "mid", dict(car_no=2)), ("mid4", "mid", dict(car_no=4)),
-                          ("dining", "mid", dict(car_no=5, dining=True))):
-        c = os.path.join(texdir, f"{key}_col.png")
-        if not os.path.exists(c):
-            livery.bake(kind, texdir, key, **kw)
-        out[key] = (c, os.path.join(texdir, f"{key}_dat.png"))
-    return out
+    """Distance-field liveries (film/skin.py) -> {key: material}."""
+    from . import skin
+    from concurrent.futures import ThreadPoolExecutor
+    Lm = S.MID_CAR_LENGTH; b1 = (Lm - S.TRUCK_CENTRES) / 2; Xe = S.END_FRONT_BOGIE_X + S.TRUCK_CENTRES / 2
+    jobs = dict(end=("end", {}), mid=("mid", dict(car_no=2)), mid4=("mid", dict(car_no=4)), dining=("mid", dict(car_no=5, dining=True)))
+    with ThreadPoolExecutor(2) as ex:
+        maps = dict(zip(jobs, ex.map(lambda k: skin.bake(jobs[k][0], texdir, k, **jobs[k][1]), jobs)))
+    return {k: skin.body_material(f"Body_{k}", maps[k], S.END_CAR_LENGTH if k == "end" else Lm, Xe if k == "end" else Lm / 2,
+                                  (S.END_FRONT_BOGIE_X, S.END_FRONT_BOGIE_X + S.TRUCK_CENTRES) if k == "end" else (b1, Lm - b1), k == "end") for k in jobs}
 
 
 def build_train(texdir, coll=None, raised_panto_car=6, with_interior=True):
@@ -137,8 +157,8 @@ def build_train(texdir, coll=None, raised_panto_car=6, with_interior=True):
     from . import materials as M
     from . import trainparts as P
     coll = coll or bpy.context.scene.collection
-    tex = bake_liveries(texdir)
-    mats = {k: M.body_material(f"Body_{k}", *v) for k, v in tex.items()}
+    from . import fittings as FT
+    mats = bake_liveries(texdir)
     end_mesh = build_end_car_shell("CarEnd_mesh", coll)
     end_mesh.data.name = "CarEnd_mesh"
     mid_mesh = build_mid_car_shell("CarMid_mesh", coll)
@@ -165,7 +185,9 @@ def build_train(texdir, coll=None, raised_panto_car=6, with_interior=True):
             ob.rotation_euler = (0, 0, math.pi)
         # head/tail lamps: car 1 leads (white), car 8 trails (red)
         ob["lamp"] = (14.0, 13.5, 12.5) if i == 1 else ((9.0, 0.05, 0.03) if i == S.N_CARS else (0, 0, 0))
-        mod = ob.modifiers.new("subd", "SUBSURF"); mod.levels = 0; mod.render_levels = 1 if kind == "end" else 0
+        if kind == "end":
+            FT.build_nose_fittings(ob, i, coll, S.END_FRONT_BOGIE_X + S.TRUCK_CENTRES / 2)
+        FT.build_side_fittings(ob, i, kind, coll, c["length"], S.END_FRONT_BOGIE_X + S.TRUCK_CENTRES / 2 if kind == "end" else c["length"] / 2, dining=i == 5)
         res["cars"].append(ob)
         L = c["length"]
         # interior
@@ -188,9 +210,6 @@ def build_train(texdir, coll=None, raised_panto_car=6, with_interior=True):
             if kind == "end":
                 from . import cab as CAB
                 cab = CAB.build_cab(f"Car{i}_cab", coll, X_origin, texdir); cab.parent = ob
-                wip = P.build_wiper(f"Car{i}_wiper", coll, X_origin); wip.parent = ob
-                dfl = P.build_deflector(f"Car{i}_deflector", coll, X_origin); dfl.parent = ob
-                emb = P.build_emblem(f"Car{i}_emblem", coll, X_origin); emb.parent = ob
         # gangway at the rear coupling plane (except last car)
         if i < S.N_CARS:
             g = P.build_gangway(f"Gangway{i}", coll)

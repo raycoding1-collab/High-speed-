@@ -14,6 +14,7 @@ import bpy
 import numpy as np
 
 from . import materials as M
+from . import nose as N
 from .village import MB
 
 
@@ -155,11 +156,16 @@ def build_cab(name, coll, X_origin, texdir):
     mats = [con, trim, bezel, seat, alu, *btn.values(), *scr.values()]
     mb = MB()
     X = lambda d: X_origin - d                                   # distance back from the nose tip
+    def width(d, z, gap=0.05):                                   # half width available inside the shell
+        hs = N.half_section(d); up = hs[N.IDX["f"]:]
+        return float(np.interp(z, up[:, 1], up[:, 0])) - gap
     # moulded desk: windscreen base (X-4.10, z 2.24) rising to the driver (X-5.55, z 2.52), full cab width
     prof = [(4.10, 2.24), (4.45, 2.31), (4.80, 2.38), (5.15, 2.46), (5.55, 2.52)]
     for (d0, z0), (d1, z1) in zip(prof[:-1], prof[1:]):
-        mb.poly([(X(d0), -1.15, z0), (X(d0), 1.15, z0), (X(d1), 1.15, z1), (X(d1), -1.15, z1)], con)
-    mb.poly([(X(5.55), -1.15, 2.52), (X(5.55), 1.15, 2.52), (X(5.55), 1.15, 1.6), (X(5.55), -1.15, 1.6)], con)
+        w0, w1 = width(d0, z0), width(d1, z1)
+        mb.poly([(X(d0), -w0, z0), (X(d0), w0, z0), (X(d1), w1, z1), (X(d1), -w1, z1)], con)
+    we = width(5.55, 2.52)
+    mb.poly([(X(5.55), -we, 2.52), (X(5.55), we, 2.52), (X(5.55), we, 1.6), (X(5.55), -we, 1.6)], con)
     # defroster slots along the windscreen base
     for k in range(14):
         y = -1.0 + k * 0.155
@@ -190,7 +196,7 @@ def build_cab(name, coll, X_origin, texdir):
         d0 = 4.33; z0 = 2.275
         mb.box(X(d0 + 0.035), X(d0), y, y + 0.045, z0, z0 + 0.018, btn[c] if c != "k" else btn["k"])
         mb.box(X(d0 + 0.05), X(d0 - 0.015), y - 0.01, y + 0.055, z0 - 0.004, z0 + 0.004, bezel)
-    for y in (-0.98, 0.98):
+    for y in (-0.88, 0.88):
         mb.cyl((X(4.40), y, 2.29), (X(4.40), y, 2.33), 0.03, alu, segs=16)
         mb.box(X(4.41), X(4.39), y - 0.028, y + 0.028, 2.33, 2.345, bezel)
     # traction / brake controller at the driver's left hand
@@ -200,7 +206,9 @@ def build_cab(name, coll, X_origin, texdir):
     mb.cyl((base[0] + 0.10, base[1] - 0.07, base[2] + 0.16), (base[0] + 0.10, base[1] + 0.07, base[2] + 0.16), 0.022, btn["k"], segs=12)
     # seat back and the rear cab wall (out of shot, keeps the cab dark inside)
     mb.box(X(6.55), X(6.05), -0.28, 0.28, 1.4, 2.35, seat)
-    mb.box(X(7.65), X(7.55), -1.6, 1.6, 1.2, 3.5, trim)
+    hs = N.half_section(7.6); hs = hs[(hs[:, 1] > 1.2)]                    # bulkhead cut to the inside of the shell
+    ring = [(max(float(y) - 0.07, 0.0), float(z) - 0.07 * float(z > 2.9)) for y, z in hs]
+    mb.poly([(X(7.6), y, z) for y, z in ring] + [(X(7.6), -y, z) for y, z in ring[::-1][1:]], trim)
     idx = {m.name: i for i, m in enumerate(mats)}
     uvd = getattr(mb, "uv", {})
     mb.m = [idx[m.name] for m in mb.m]
