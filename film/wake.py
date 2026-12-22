@@ -109,7 +109,7 @@ def build_particles(name, coll, traj, kinds, f0, mats, cam=None):
     invisible specks to 0.6-1.6 m once the slipstream has lifted them), animated by absolute shape keys."""
     rng = np.random.default_rng(1)
     n = traj.shape[1]; nl = int((kinds == 0).sum()); nd = n - nl           # simulate() lists the leaves first
-    size = np.where(kinds == 0, .026 * rng.lognormal(0, .28, n), rng.uniform(0.35, 0.80, n))      # half length: leaves 4-9 cm
+    size = np.where(kinds == 0, .031 * rng.lognormal(0, .28, n), rng.uniform(0.35, 0.80, n))      # half length: leaves 4-9 cm
     if cam is not None: size = np.where((kinds == 0) & (np.linalg.norm(traj - cam, axis=2).min(0) < .9), 0., size)      # none across the lens
     rot = rng.uniform(0, 2 * np.pi, (n, 3)); spin = rng.uniform(.7, 1.6, (n, 2)) * rng.choice([-1, 1], (n, 2))
     # a real leaf: two blades folded along the midrib, curling at the tip (no alpha card, no disc)
@@ -195,7 +195,7 @@ def build_wake_effects(coll, ground_fn):
         elif sh.name.startswith("S9"):
             traj, kinds = simulate(sh, f0, f1, 1600, 0, (55, 6.0), 5, ground_fn)
         elif sh.name.startswith("SX"):
-            traj, kinds = simulate(sh, f0, f1, 2400, 0, (60, 6.5), 7, ground_fn)
+            traj, kinds = simulate(sh, f0, f1, 4200, 0, (60, 6.5), 7, ground_fn)
         else:
             continue
         ob = build_particles(f"Wake_{sh.name}", coll, traj, kinds, f0, mats, cam=np.asarray(sh.cam_fn(0.0)))

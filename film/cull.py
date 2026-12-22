@@ -16,22 +16,22 @@ def _view(scene, frame, sub):
 _FULL = {}                    # object name -> its complete point cloud, so several frames can be rendered in one process
 
 
-def cull(scene, frame, near=110.0, belt=90.0, widen=1.06, min_px=.0, log=print):
-    """Edit the point clouds in place (the .blend on disk is untouched).  Returns (before, after)."""
+def cull(scene, frame, near=110.0, belt=90.0, widen=1.06, more=(), thin=False, log=print):
+    """Edit the point clouds in place (the .blend on disk is untouched).  Returns (before, after).
+    more: further frames whose views are kept as well (one list for a whole shot); thin: previews only, fewer small far plants."""
     import bpy
     for k, me in _FULL.items():
         ob = bpy.data.objects[k]; old = ob.data
         if old != me: ob.data = me; bpy.data.meshes.remove(old)
         ob.hide_render = False
-    views = [_view(scene, frame, 0.0), _view(scene, frame, .5)]; scene.frame_set(int(frame)); before = after = 0
+    views = [_view(scene, f, sub) for f in ([frame] + list(more)) for sub in ((0.0, .5) if not more else (0.0,))]; scene.frame_set(int(frame)); before = after = 0
     for ob in bpy.data.objects:
         if ob.type != "MESH" or ob.hide_render or "inst" not in ob.modifiers or not len(ob.data.vertices): continue
         ob.cycles.use_motion_blur = False          # wind sway within a shutter is invisible; the steps cost memory (camera blur stays)
-        me = _FULL.setdefault(ob.name, ob.data); n = len(me.vertices); P = np.empty(n * 3, np.float32); me.vertices.foreach_get("co", P); P = P.reshape(-1, 3); W = np.array(ob.matrix_world); Q = P @ W[:3, :3].T + W[:3, 3]; keep = np.zeros(n, bool)
+        me = _FULL.setdefault(ob.name, ob.data); n = len(me.vertices); P = np.empty(n * 3, np.float32); me.vertices.foreach_get("co", P); P = P.reshape(-1, 3); W = np.array(ob.matrix_world); Q = P @ W[:3, :3].T + W[:3, 3]; keep = np.zeros(n, bool); dmin = np.full(n, 1e9, np.float32)
         for m, tx, ty in views:
-            C = Q @ m[:3, :3].T + m[:3, 3]; d = -C[:, 2]; keep |= (d > -belt) & (np.abs(C[:, 0]) < d.clip(0) * tx * widen + belt) & (np.abs(C[:, 1]) < d.clip(0) * ty * widen + belt); keep |= (C ** 2).sum(1) < near ** 2
-        lod = ob.get("max_d")
-        if lod: keep &= (C ** 2).sum(1) < lod ** 2
+            C = Q @ m[:3, :3].T + m[:3, 3]; d = -C[:, 2]; keep |= (d > -belt) & (np.abs(C[:, 0]) < d.clip(0) * tx * widen + belt) & (np.abs(C[:, 1]) < d.clip(0) * ty * widen + belt); q = (C ** 2).sum(1); keep |= q < near ** 2; dmin = np.minimum(dmin, q)
+        if thin and "Grass" in ob.name or thin and "Turf" in ob.name: keep &= (dmin < 60. ** 2) | (np.arange(n) % 3 == 0)
         before += n; after += int(keep.sum())
         if keep.all(): continue
         at = {}

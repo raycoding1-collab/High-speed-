@@ -324,7 +324,8 @@ def body_material(name, maps, L_car, X_origin, bogies, is_end):
     base = g.n("ShaderNodeMixShader"); L(g.m("MAXIMUM", frit, edge), base.inputs[0]); L(tr_.outputs[0], base.inputs[1]); L(inkb.outputs[0], base.inputs[2])
     bd = g.n("ShaderNodeMixShader"); L(g.m("MULTIPLY", film, .35), bd.inputs[0]); L(base.outputs[0], bd.inputs[1]); L(dustg.outputs[0], bd.inputs[2])
     gl = g.n("ShaderNodeBsdfGlossy"); gl.inputs["Roughness"].default_value = .008; L(gb, gl.inputs["Normal"])
-    gm = g.n("ShaderNodeMixShader"); L(g.m("MULTIPLY", g.m("MULTIPLY", fr.outputs[0], g.mix(ws, 1.75, 1.15, "FLOAT")), g.mix(geo.outputs["Backfacing"], 1.0, .06, "FLOAT"), clamp=True), gm.inputs[0])      # .06 from inside: cab camera under a lens hood; L(bd.outputs[0], gm.inputs[1]); L(gl.outputs[0], gm.inputs[2])
+    # (glass reflections seen from inside are cut to 6 %: the cab camera sits under a lens hood)
+    gm = g.n("ShaderNodeMixShader"); L(g.m("MULTIPLY", g.m("MULTIPLY", fr.outputs[0], g.mix(ws, 1.75, 1.15, "FLOAT")), g.mix(geo.outputs["Backfacing"], 1.0, .06, "FLOAT"), clamp=True), gm.inputs[0]); L(bd.outputs[0], gm.inputs[1]); L(gl.outputs[0], gm.inputs[2])
     s1 = g.n("ShaderNodeMixShader"); L(glassy, s1.inputs[0]); L(p.outputs[0], s1.inputs[1]); L(gm.outputs[0], s1.inputs[2])
     # inside face of the shell: trim panels
     inn = g.n("ShaderNodeBsdfDiffuse"); L(g.mix(g.rng(X, 7.3, 7.5) if is_end else 1.0, (.03, .03, .034), (.50, .49, .46)), inn.inputs[0])

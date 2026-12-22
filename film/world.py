@@ -185,7 +185,7 @@ def build_terrain(coll, mats):
     for i in range(len(ss) - 1):
         for j in range(n - 1):
             # leave the tunnel bore open: the lining tube (outer radius 7.5 m) closes the hole
-            if A.TUNNEL_S - 14.0 < ss[i] < A.TUNNEL_S - 3.0 and abs(lats[j]) < 7.3 and abs(lats[j + 1]) < 7.3:
+            if A.TUNNEL_S - 14.01 <= ss[i] < A.TUNNEL_S - 3.0 and abs(lats[j]) < 7.3 and abs(lats[j + 1]) < 7.3:
                 continue
             a = i * n + j
             faces.append((a, a + n, a + n + 1, a + 1))       # wound so normals point up

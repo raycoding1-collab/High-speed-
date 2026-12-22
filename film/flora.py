@@ -283,7 +283,7 @@ def scatter(name, objs, pts, coll, seed=0, scale=(.8, 1.2), rot=None, sizes=None
     for k, o in enumerate(objs):
         m = v == k
         if m.any():
-            ob = bl.instancer(f"{name}_{k}", o, pts[m], R[m], S[m], coll)
+            ob = bl.instancer(f"{name}_{k}", o, pts[m], R[m], S[m] * np.array(o.scale), coll)      # the instancer ignores the object scale
             if parent is not None: ob.parent = parent
             out.append(ob)
     return out

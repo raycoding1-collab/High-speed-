@@ -116,6 +116,7 @@ def concrete(name="Concrete", tex=None, tint=(1, 1, 1), scale=0.25, rough_add=0.
         L(col, p.inputs["Base Color"])
         ra = nt.nodes.new("ShaderNodeMath"); ra.operation = "ADD"; ra.inputs[1].default_value = rough_add
         L(rough, ra.inputs[0]); L(ra.outputs[0], p.inputs["Roughness"])
+        p.inputs["Specular IOR Level"].default_value = 0.18         # dry, dusty concrete: no wet glare towards a low sun
         nm = nt.nodes.new("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value = 0.8
         L(n.outputs["Color"], nm.inputs["Color"]); L(nm.outputs[0], p.inputs["Normal"])
     else:

@@ -364,7 +364,7 @@ def master(x, target_lufs=-23.0, tp_db=-1.0):
 
 
 # per-shot fader: peak 400 ms RMS of the train component (dBFS), like a re-recording mixer would set it
-SHOT_PEAK_DB = {"S1": -34, "S2": -21, "S3": -19, "S4": -25, "S5": -27, "S6": -22, "S7": -13, "S8": -33, "S9": -18, "SX": -19}
+SHOT_PEAK_DB = {"S1": -34, "S2": -21, "S3": -19, "S4": -21, "S5": -27, "S6": -22, "S7": -13, "S8": -27, "S9": -18, "SX": -19}
 AMB_DB = -41.0
 
 

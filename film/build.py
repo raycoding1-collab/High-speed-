@@ -177,10 +177,10 @@ def _fcurves(action):
 # exposure per shot (stops), like a camera operator opening up for shots inside the shaded cutting
 SKY_SUN = (0.6383, 7.27)                       # table_mountain_2_puresky: sun disc u, elevation (measured at 8k)
 # per-shot sun azimuth (compass deg): view azimuth -/+ 35-55 deg -> three-quarter back light (others: 260.3)
-SUN_AZ = {"S1": 240.0, "S2": 231.9, "S4": 96.0, "S8": 140.0}   # S3 tested both ways: lit from the north the massif forest turned whitish   # tested: back light washes the long lenses out
+SUN_AZ = {"S1": 240.0, "S2": 231.9, "S4": 96.0, "S8": 100.0}   # S3 tested both ways: lit from the north the massif forest turned whitish   # tested: back light washes the long lenses out
 # through km of haze (S4/S8) and whitens the far massif (S3): those get side-back / side light, S8 keeps the real sun
 SUN_LIFT = {"S1": 3., "S2": 2., "S3": 3., "S4": 3., "S8": 3., "S9": 3.}
-SHOT_EXPOSURE = {"S1": 0.3, "S2": 0.4, "S3": 0.4, "S4": -0.1, "S5": 0.4, "S6": -1.9, "S7": 0.4, "S8": -0.25, "S9": -0.25, "SX": 0.45}   # v3 look pass: S5 console crush, SX readable ending   # S9: fully sunlit top-down view (+0.6 bleached the grass to sand)
+SHOT_EXPOSURE = {"S1": 0.3, "S2": 0.4, "S3": 0.4, "S4": -0.1, "S5": 0.4, "S6": -1.9, "S7": 0.4, "S8": -0.15, "S9": -0.25, "SX": 0.45}   # v3 look pass: S5 console crush, SX readable ending   # S9: fully sunlit top-down view (+0.6 bleached the grass to sand)
 
 
 def key_shutter(scene, shots, t_fast=1.0 / 2000.0):
@@ -512,6 +512,9 @@ def wing_walls(coll, con, Ro):
             for k in range(5): a = i * 6 + k; f = (a, a + 1, a + 7, a + 6); F.append(f if sd < 0 else f[::-1])
         for i in (0, len(ss) - 1): F.append(tuple(range(i * 6, i * 6 + 6)))
         ob = W.new_mesh_object(f"WingWall{sd:+d}", np.array(V), F, coll, smooth=False); ob.data.materials.append(con); ob.data.uv_layers.new(name="UVMap"); uv = [(ss[v // 6], V[v][2]) for f in F for v in f]; ob.data.uv_layers[0].data.foreach_set("uv", np.array(uv, np.float32).ravel())
+        if sd > 0:                                                  # invert: the floor under the track from the cutting into the bore
+            sf = np.arange(S - 18.0, S + 292.0, 4.0); Of, Tf, Nf, Uf = infra._frames_flat(sf); V = [tuple(np.array([*(o[:2] + n[:2] * q), A.RAIL_Z - .87])) for o, n in zip(Of, Nf) for q in (-7.3, 7.3)]; F = [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(len(sf) - 1)]
+            ob = W.new_mesh_object("TunnelInvert", np.array(V), F, coll, smooth=False); ob.data.materials.append(con); ob.data.uv_layers.new(name="UVMap").data.foreach_set("uv", np.array([(sf[v // 2], (v % 2) * 14.6) for f in F for v in f], np.float32).ravel())
         V, F = [], []                                              # backfill between the hillside and the round shoulder of the hood
         for i in range(len(ss)):
             z = zt[i]; h = z - (A.RAIL_Z - .9); s_front = S - 10 + float(np.clip(10 - h * .75, 0, 10)); li = math.sqrt(max(Ro ** 2 - (z - z0) ** 2, 0.)) if z > z0 else Ro
