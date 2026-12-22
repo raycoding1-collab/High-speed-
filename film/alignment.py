@@ -18,7 +18,7 @@ CUTTING = (3800.0, 4450.0)
 CUT_END = 4450.0                 # the cutting opens onto the river valley
 BRIDGE = (4464.0, 8400.0)        # river bridge and the viaduct beyond it (film/river.py)
 LINE_END = 8380.0
-CURVE2 = 5400.0                  # a second left-hand curve (same radius) carries the line away between the peaks
+CURVE2 = 5400.0                  # a right-hand curve (same radius) carries the line away behind a peak
 TRACK_SIDE = +1                  # left track for the +s train
 
 _ds = 0.25
@@ -34,7 +34,7 @@ def curvature(s):
         np.where(s < b, k0 * (s - a) / c["L1"],
         np.where(s < d, k0,
         np.where(s < e, k0 * (e - s) / c["L2"], 0.0))))
-    return k + k0 * np.clip((s - CURVE2) / c["L1"], 0, 1)
+    return k - k0 * np.clip((s - CURVE2) / c["L1"], 0, 1)
 
 
 _k = curvature(_s)

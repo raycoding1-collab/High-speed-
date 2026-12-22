@@ -180,7 +180,7 @@ SKY_SUN = (0.6383, 7.27)                       # table_mountain_2_puresky: sun d
 SUN_AZ = {"S1": 240.0, "S2": 231.9, "S4": 96.0, "S8": 100.0, "S9": 52.0, "SX": 52.0}   # S3 tested both ways: lit from the north the massif forest turned whitish   # tested: back light washes the long lenses out
 # through km of haze (S4/S8) and whitens the far massif (S3): those get side-back / side light, S8 keeps the real sun
 SUN_LIFT = {"S1": 3., "S2": 2., "S3": 3., "S4": 3., "S8": 3.}
-SHOT_EXPOSURE = {"S1": 0.3, "S2": 0.4, "S3": 0.4, "S4": -0.1, "S5": 0.4, "S6": -1.9, "S7": 0.4, "S8": -0.15, "S9": -0.2, "SX": -0.2}   # v3 look pass: S5 console crush, SX readable ending   # S9: fully sunlit top-down view (+0.6 bleached the grass to sand)
+SHOT_EXPOSURE = {"S1": 0.3, "S2": 0.4, "S3": 0.4, "S4": -0.1, "S5": 0.4, "S6": -1.75, "S7": 0.4, "S8": -0.15, "S9": -0.2, "SX": -0.2}   # v3 look pass: S5 console crush, SX readable ending   # S9: fully sunlit top-down view (+0.6 bleached the grass to sand)
 
 
 def key_shutter(scene, shots, t_fast=1.0 / 2000.0):
@@ -225,7 +225,7 @@ def key_shot_exposure(scene, shots):
         for f in range(f0, f1 + 1):
             t = sh.sim((f - f0) / SH.FPS)
             w = min(max((t - 2.55) / 0.35, 0.0), 1.0); w = w * w * (3 - 2 * w)
-            scene.view_settings.exposure = SHOT_EXPOSURE["S7"] + 1.5 * w
+            scene.view_settings.exposure = SHOT_EXPOSURE["S7"] + 1.0 * w
             scene.view_settings.keyframe_insert("exposure", frame=f)
     # the finale fades to black over its last 1.8 s (per-frame keys, so CONSTANT interpolation is fine)
     sx = [(sh, f0, f1) for sh, f0, f1 in SH.timeline(shots) if sh.name.startswith("SX")]
@@ -243,6 +243,19 @@ def key_shot_exposure(scene, shots):
 
 
 FOCUS = {"S1": 760.0, "S2": 45.0, "S3": "Car3", "S4": "nose", "S5": 120.0, "S6": 9.5, "S7": 4.2, "S8": "nose", "S9": 150.0, "SX": 260.0}
+
+
+def bounce_card(scene, shots, watts=1300.0):
+    """S7: a 30 m soft light behind the camera that only the train receives (what a film crew's bounce does): the near
+    side is in shade there and the white paint went dull brown.  Off in every other shot, invisible in reflections."""
+    from mathutils import Matrix
+    l = bpy.data.lights.new("S7Bounce", "AREA"); l.shape = "RECTANGLE"; l.size, l.size_y = 30.0, 3.0; l.color = (1.0, .94, .86); o = bpy.data.objects.new("S7Bounce", l); scene.collection.objects.link(o)
+    p, q = SH._rail(4152.0, 10.5, 3.4), SH._rail(4152.0, 2.5, 1.6); z = (p - q) / np.linalg.norm(p - q); x = np.cross([0, 0, 1.], z); x /= np.linalg.norm(x); y = np.cross(z, x)
+    o.matrix_world = Matrix([[x[i], y[i], z[i], p[i]] for i in range(3)] + [[0, 0, 0, 1]]); o.visible_camera = o.visible_glossy = False; o.light_linking.receiver_collection = bpy.data.collections["Train"]
+    for sh, f0, f1 in SH.timeline(shots):
+        l.energy = watts if sh.name.startswith("S7") else 0.0; l.keyframe_insert("energy", frame=f0)
+    for fc in _fcurves(l.animation_data.action):
+        for k in fc.keyframe_points: k.interpolation = "CONSTANT"
 
 
 def make_cameras(scene, shots, res):
@@ -417,6 +430,7 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
     from . import specs as _S
     cl = bpy.data.lights.new("CabFill", "AREA"); cl.shape = "RECTANGLE"; cl.size, cl.size_y = 1.5, .8; cl.energy = 60.0; cl.color = (.86, .93, 1.0)
     co_ = bpy.data.objects.new("CabFill", cl); sc.collection.objects.link(co_); co_.parent = bpy.data.objects["Car1"]; co_.location = (_S.END_FRONT_BOGIE_X + _S.TRUCK_CENTRES / 2 - 6.15, 0, 3.35); co_.visible_camera = co_.visible_glossy = False      # sky light bounced round the cab
+    bounce_card(sc, shots)
     make_cameras(sc, shots, res)
     key_shot_exposure(sc, shots)
     key_shutter(sc, shots)

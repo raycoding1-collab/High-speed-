@@ -31,7 +31,7 @@ def cull(scene, frame, near=110.0, belt=90.0, widen=1.06, more=(), thin=False, l
         me = _FULL.setdefault(ob.name, ob.data); n = len(me.vertices); P = np.empty(n * 3, np.float32); me.vertices.foreach_get("co", P); P = P.reshape(-1, 3); W = np.array(ob.matrix_world); Q = P @ W[:3, :3].T + W[:3, 3]; keep = np.zeros(n, bool); dmin = np.full(n, 1e9, np.float32)
         for m, tx, ty in views:
             C = Q @ m[:3, :3].T + m[:3, 3]; d = -C[:, 2]; keep |= (d > -belt) & (np.abs(C[:, 0]) < d.clip(0) * tx * widen + belt) & (np.abs(C[:, 1]) < d.clip(0) * ty * widen + belt); q = (C ** 2).sum(1); keep |= q < near ** 2; dmin = np.minimum(dmin, q)
-        if thin and "Grass" in ob.name or thin and "Turf" in ob.name: keep &= (dmin < 60. ** 2) | (np.arange(n) % 3 == 0)
+        if thin and any(k in ob.name for k in ("Grass", "Turf", "grass", "Stubble", "shrub", "Shrub", "reed")): keep &= (dmin < 35. ** 2) | ((dmin < 140. ** 2) & (np.arange(n) % 4 == 0)) | (np.arange(n) % 14 == 0)
         before += n; after += int(keep.sum())
         if keep.all(): continue
         at = {}

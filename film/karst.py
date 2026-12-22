@@ -80,12 +80,12 @@ def rock_material(assets, name="Karst"):
     def grey(c, s, v):
         h = g.n("ShaderNodeHueSaturation"); h.inputs["Saturation"].default_value = s; h.inputs["Value"].default_value = v; L(c, h.inputs["Color"]); return h.outputs[0]
     n1 = g.noise(P, .012, 3); n2 = g.noise(P, .055, 4, .6)
-    a = grey(box(tex("marble_cliff_01", "diff"), 23.0), .22, .50); b = grey(box(tex("marble_cliff_04", "diff"), 31.0), .22, .46); c = grey(box(tex("marble_cliff_05", "diff"), 17.0), .45, .62)
+    a = grey(box(tex("marble_cliff_01", "diff"), 23.0), .24, .40); b = grey(box(tex("marble_cliff_04", "diff"), 31.0), .24, .37); c = grey(box(tex("marble_cliff_05", "diff"), 17.0), .42, .48)
     rock = g.mix(g.rng(n1, .42, .58), a, b); rock = g.mix(g.rng(n2, .50, .68), rock, c)
     # water stains: narrow dark streaks running down the wall, heavier under ledges; ochre and white seepage
     st = g.noise(P, .16, 4, .62, (1, 1, .045)); st2 = g.noise(P, .42, 3, .6, (1, 1, .03)); big = g.noise(P, .03, 3, .5, (1, 1, .35))
-    dark = g.m("MULTIPLY", g.rng(st, .45, .58), g.rng(big, .36, .56)); dark = g.m("MAXIMUM", dark, g.m("MULTIPLY", g.rng(st2, .52, .64), .7))
-    rock = g.mix(g.m("MULTIPLY", dark, .80), rock, (.045, .043, .040))
+    dark = g.m("MULTIPLY", g.rng(st, .43, .66), g.rng(big, .36, .56)); dark = g.m("MAXIMUM", dark, g.m("MULTIPLY", g.rng(st2, .50, .70), .6))
+    rock = g.mix(g.m("MULTIPLY", dark, .58), rock, (.045, .043, .040))
     rock = g.mix(g.m("MULTIPLY", g.rng(g.noise(P, .09, 3, .6, (1, 1, .12)), .56, .70), .5), rock, (.27, .18, .10))
     rock = g.mix(g.m("MULTIPLY", g.rng(g.noise(P, .11, 3, .6, (1, 1, .07)), .62, .72), .5), rock, (.46, .44, .40))
     # greenery: everywhere off the walls, and on small ledges of the walls themselves

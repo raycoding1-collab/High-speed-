@@ -85,7 +85,7 @@ def bank_material(assets):
     grav = _tint(g, two("gravel_floor_02", 1.7, 4.3), (.72, .69, .62)); mud = _tint(g, two("brown_mud_dry", 2.1, 5.9), (.52, .47, .39)); gr = _tint(g, two("leafy_grass", 2.3, 6.1), (.36, .42, .16)); dry = _tint(g, two("withered_grass", 2.7, 7.3), (.58, .50, .32)); lit = _tint(g, _tex(g, assets, "forest_leaves_03", 2.7, P), (.60, .58, .38))
     low = g.mix(g.rng(g.m("ADD", n, g.m("MULTIPLY", sd, .16)), .40, .56), mud, grav); top = g.mix(g.rng(n, .40, .60), gr, dry); top = g.mix(g.m("MULTIPLY", g.rng(sd, .5, -.5), .75), top, lit)
     hh = g.m("ADD", z, g.m("MULTIPLY", g.m("SUBTRACT", n, .5), 2.0)); c = g.mix(g.rng(g.m("ADD", hh, g.m("MULTIPLY", g.m("SUBTRACT", n2, .5), .9)), WATER_Z + .75, WATER_Z + 1.5), low, top)
-    wet = g.rng(z, WATER_Z + .05, WATER_Z + .32, 1., 0., True); x = g.n("ShaderNodeHueSaturation"); g._in(x.inputs["Value"], g.m("MULTIPLY", g.rng(wet, 0, 1, 1, .42), g.rng(n2, .3, .7, .75, 1.2))); g.L(c, x.inputs["Color"]); g.L(x.outputs[0], bs.inputs["Base Color"]); g.L(g.rng(wet, 0, 1, .92, .34), bs.inputs["Roughness"]); g.L(g.bump(g.m("ADD", n2, g.m("MULTIPLY", g.noise(P, 7.0, 3, .6), .5)), .06), bs.inputs["Normal"]); return m
+    wet = g.rng(z, WATER_Z + .05, WATER_Z + .32, 1., 0., True); x = g.n("ShaderNodeHueSaturation"); g._in(x.inputs["Value"], g.m("MULTIPLY", g.rng(wet, 0, 1, 1, .42), g.rng(n2, .3, .7, .75, 1.2))); g.L(c, x.inputs["Color"]); g.L(x.outputs[0], bs.inputs["Base Color"]); g.L(g.rng(wet, 0, 1, .92, .62), bs.inputs["Roughness"]); bs.inputs["Specular IOR Level"].default_value = .22; g.L(g.bump(g.m("ADD", n2, g.m("MULTIPLY", g.noise(P, 7.0, 3, .6), .5)), .06), bs.inputs["Normal"]); return m
 
 
 # ------------------------------------------------------------------ meshes

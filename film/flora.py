@@ -233,7 +233,7 @@ def materials():
     leaf_material("LeafVeg", (.030, .070, .016), (.085, .145, .035), (.14, .20, .06), trans=.30, rough=.45, var=.18)
     leaf_material("LeafCane", (.30, .22, .10), (.105, .135, .030), (.17, .19, .05), trans=.40, rough=.5, var=.15)
     leaf_material("LeafBanana", (.060, .095, .016), (.120, .160, .030), (.26, .19, .05), trans=.45, rough=.4)
-    bark_material("BarkGrey", (.045, .038, .028), (.115, .10, .075)); bark_material("BarkPale", (.17, .145, .11), (.34, .31, .25), scale=3.); bark_material("BarkCulm", (.075, .095, .028), (.17, .18, .06), .5, 9.); bark_material("BarkPine", (.045, .028, .018), (.12, .070, .042))
+    bark_material("BarkGrey", (.045, .038, .028), (.115, .10, .075)); bark_material("BarkPale", (.115, .098, .072), (.25, .225, .175), scale=3.); bark_material("BarkCulm", (.075, .095, .028), (.17, .18, .06), .5, 9.); bark_material("BarkPine", (.045, .028, .018), (.12, .070, .042))
     from . import materials as M
     M.principled("OrangeFruit", (.62, .19, .012), 0., .42)
     return {k: g(v) for k, v in _NAMES.items()}
