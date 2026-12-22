@@ -16,7 +16,7 @@ def _view(scene, frame, sub):
 _FULL = {}                    # object name -> its complete point cloud, so several frames can be rendered in one process
 
 
-def cull(scene, frame, near=75.0, belt=45.0, widen=1.06, min_px=.0, log=print):
+def cull(scene, frame, near=110.0, belt=90.0, widen=1.06, min_px=.0, log=print):
     """Edit the point clouds in place (the .blend on disk is untouched).  Returns (before, after)."""
     import bpy
     for k, me in _FULL.items():
@@ -26,6 +26,7 @@ def cull(scene, frame, near=75.0, belt=45.0, widen=1.06, min_px=.0, log=print):
     views = [_view(scene, frame, 0.0), _view(scene, frame, .5)]; scene.frame_set(int(frame)); before = after = 0
     for ob in bpy.data.objects:
         if ob.type != "MESH" or ob.hide_render or "inst" not in ob.modifiers or not len(ob.data.vertices): continue
+        ob.cycles.use_motion_blur = False          # wind sway within a shutter is invisible; the steps cost memory (camera blur stays)
         me = _FULL.setdefault(ob.name, ob.data); n = len(me.vertices); P = np.empty(n * 3, np.float32); me.vertices.foreach_get("co", P); P = P.reshape(-1, 3); W = np.array(ob.matrix_world); Q = P @ W[:3, :3].T + W[:3, 3]; keep = np.zeros(n, bool)
         for m, tx, ty in views:
             C = Q @ m[:3, :3].T + m[:3, 3]; d = -C[:, 2]; keep |= (d > -belt) & (np.abs(C[:, 0]) < d.clip(0) * tx * widen + belt) & (np.abs(C[:, 1]) < d.clip(0) * ty * widen + belt); keep |= (C ** 2).sum(1) < near ** 2

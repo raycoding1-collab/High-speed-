@@ -30,7 +30,8 @@ def _ground_at(x, y):
 
 class Shot:
     def __init__(self, name, dur, s0, lens, desc, cam_fn, aim_fn=None, attach=None, fstop=None, focus=None, shake=0.0,
-                 jolt=False, ramp=None):
+                 jolt=False, ramp=None, lens_fn=None):
+        self.lens_fn = lens_fn    # zoom: focal length (mm) as a function of the real time in the shot
         self.name, self.s0, self.lens, self.desc = name, s0, lens, desc
         self.cam_fn, self.aim_fn, self.attach, self.fstop, self.focus, self.shake = cam_fn, aim_fn, attach, fstop, focus, shake
         self.jolt = jolt          # pressure-wave kick of a trackside camera at the nose and tail passes
@@ -119,15 +120,15 @@ def build_shots():
                       "Drone flying alongside at its 26 m/s maximum; the train overtakes at 85 m/s relative and leaves it behind",
                       lambda t: _rail(1650 + 26 * t, -24, 12),
                       None, fstop=4.0))
-    # S4 helicopter chase at 70 m/s (AS350 cruise), 160 m off and only 7 m above the deck, 135 mm on a gimbal:
-    # a long-lens panning shot whose background is the far side of the valley (hamlets, groves, orchards, the
-    # karst towers) streaking past, like real helicopter footage of high-speed trains
-    # (v3) it flies ahead of the train on the north side and looks back, so the low morning sun is behind the lens
-    # (sun 120-175 deg from the view direction): the nose is front-lit while it closes from 440 m to 160 m
-    shots.append(Shot("S4_heli", 9.0, 2080.0, 135,
-                      "Helicopter at 70 m/s (252 km/h) beside the line just above deck height, the low sun behind it: the 400 km/h train draws ahead",
-                      lambda t: _rail(2080 - 120 + 70 * t, -160, 7),
-                      None, fstop=5.6, shake=0.08))
+    # S4 helicopter (v4: the full-nose shot).  The helicopter flies ahead of the train at 70 m/s, 52 m to the side and
+    # 5.5 m above rail level, a long lens looks back: the nose closes from 420 m to a three-quarter portrait, the sun
+    # behind the lens; the operator eases the zoom out so that the nose never leaves the frame.
+    def _s4_lens(t):
+        w = min(max((t - 4.2) / 4.8, 0.0), 1.0); return 330.0 - 165.0 * w * w * (3 - 2 * w)
+    shots.append(Shot("S4_heli", 9.0, 2080.0, 330,
+                      "Helicopter ahead of the train looking back, long lens: the nose closes from 420 m to a three-quarter portrait",
+                      lambda t: _rail(2080 + 420 + 70 * t, -52, 5.5),
+                      None, fstop=8, shake=0.05, lens_fn=_s4_lens))
     # S5 cab view
     shots.append(Shot("S5_cab", 8.0, 2955.0, 24,
                       "Driver's eye view through the windscreen (2.55 m above rail): masts every 48 m flash past every 0.43 s",
@@ -151,14 +152,13 @@ def build_shots():
                       "Remote low camera in the cess ditch, 3.0 m from the nearest rail, 2.0 m from the car body; pass-by then wake",
                       lambda t, c=c7: c, _s7_aim, fstop=2.8, jolt=True,
                       ramp=(2.64, 2.90, 0.10, 0.12, 0.18)))   # SHOWSTOPPER 1: 240 fps (10 %) as the nose passes
-    # S8 long lens (v3, late-afternoon sun): 600 mm from a 25 m crane 600 m south of the line, panning with the nose
-    # as the train crosses the viaduct - the classic long-lens pan: train sharp, side-lit by the low WSW sun, the
-    # karst towers 2-3 km behind compressed and streaking in the pan
-    c8 = _rail(2700, -600.0, 0); c8[2] = _ground_at(c8[0], c8[1]) + 25.0
-    s8_0 = 2740.0 - V * 4.5
-    shots.append(Shot("S8_tele", 9.0, s8_0, 600,
-                      "600 mm from a crane 600 m south, panning with the nose across the viaduct; karst towers compressed behind",
-                      lambda t, c=c8: c, lambda t, sh=None: _rail(s8_0 + V * t - 40.0, A.track_offset(), 2.4), fstop=8))
+    # S8 long lens (v4): 800 mm from a crane 380 m south of the line at deck height, the pan locked on the nose: it grows
+    # out of the haze head-on, turns through three-quarter to a sharp profile while the valley smears past behind it
+    c8 = _rail(2700, -380.0, 3.6)
+    s8_0 = 2700.0 - V * 6.3
+    shots.append(Shot("S8_tele", 9.0, s8_0, 800,
+                      "800 mm from a crane 380 m south, the pan locked on the nose: head-on in the haze, then a sharp profile against a streaking valley",
+                      lambda t, c=c8: c, lambda t, sh=None: _rail(s8_0 + V * t - 7.0, A.track_offset(), 1.7), fstop=11))
     # S9 tunnel portal
     c9 = _rail(A.TUNNEL_S + 9.0, 4.0, 0); c9[2] = _ground_at(c9[0], c9[1]) + 1.7   # on the hill right above the portal
     # Showstopper: a cable-cam over the portal pushes in (8 m forward, 2.5 m down at up to 9 m/s) and tilts down to

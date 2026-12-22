@@ -208,7 +208,7 @@ def leaf_material(name, dark, light, tip=None, trans=.35, rough=.55, autumn=None
         for i, c in enumerate(autumn): e[i].position = i / max(len(autumn) - 1, 1); e[i].color = (*c, 1)
         L(g.m("FRACT", g.m("ADD", g.m("MULTIPLY", oi, 17.3), g.m("MULTIPLY", tint, .35))), n.inputs[0]); col = g.mix(g.m("LESS_THAN", oi, autumn_share), col, n.outputs[0])
     h = g.n("ShaderNodeHueSaturation"); L(g.rng(g.m("FRACT", g.m("MULTIPLY", oi, 7.7)), 0, 1, .485, .515), h.inputs["Hue"]); L(g.m("MULTIPLY", g.rng(g.m("FRACT", g.m("MULTIPLY", oi, 3.1)), 0, 1, 1 - var, 1 + var), g.rng(dep, .25, .95, .55, 1.08)), h.inputs["Value"]); L(col, h.inputs["Color"]); c = h.outputs[0]
-    L(c, bs.inputs["Base Color"]); bs.inputs["Roughness"].default_value = rough; bs.inputs["Specular IOR Level"].default_value = spec
+    L(c, bs.inputs["Base Color"]); bs.inputs["Roughness"].default_value = max(rough, .58); bs.inputs["Specular IOR Level"].default_value = spec * .6
     tr = g.n("ShaderNodeBsdfTranslucent"); q = g.n("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); q.inputs[0].default_value = 1; L(c, q.inputs[6]); q.inputs[7].default_value = (1.7, 1.75, .70, 1); L(q.outputs[2], tr.inputs[0]); mx = g.n("ShaderNodeMixShader"); mx.inputs[0].default_value = trans; L(bs.outputs[0], mx.inputs[1]); L(tr.outputs[0], mx.inputs[2]); L(mx.outputs[0], out.inputs["Surface"]); return m
 
 

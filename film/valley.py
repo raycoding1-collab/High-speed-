@@ -176,7 +176,11 @@ def build_hills(coll, assets, lib, sight, log=print, scale=1.0):
     """Mixed wood on the massif (pine, fir-green broadleaf, bamboo), scrub and grass on the cutting slopes."""
     from . import infra
     from . import shots as SH
+    from . import land as LD
     rng = np.random.default_rng(11); strip, far = bpy.data.objects["TerrainCorridor"], bpy.data.objects["TerrainFar"]; S = SH.build_shots(); cams = {sh.name[:2]: np.asarray(sh.cam_fn(0.0), float) for sh in S if sh.cam_fn is not None}
+    mt = bpy.data.materials.get("CutGround") or LD.field_materials(assets)["cut"]; strip.data.materials[0] = mt
+    fills = [o for o in bpy.data.objects if o.name.startswith("PortalFill")]
+    for o in fills: o.data.materials.append(mt); o.data.attributes.new("cutzone", "FLOAT", "POINT").data.foreach_set("value", np.ones(len(o.data.vertices), np.float32))
     models, src = W.load_models(assets, {"shrub1": ("shrub_01", "shrub_01_h_LOD0", 1.6), "shrub2": ("shrub_02", "shrub_02_c_LOD0", 1.3), "shrub4": ("shrub_04", "shrub_04_d_LOD0", 1.8), "fern": ("fern_02", "fern_02_b", .7),
         "grass1": ("grass_medium_01", "grass_medium_01_large_a_LOD0", .45), "grass2": ("grass_medium_02", "grass_medium_02_d", .5), "grass3": ("grass_medium_01", "grass_medium_01_tall_a_LOD0", .55), "weed": ("weed_plant_02", "weed_plant_02_a_LOD0", .5)})
     shr = [models[k] for k in ("shrub1", "shrub2", "shrub4", "fern") if k in models]; gra = [models[k] for k in ("grass1", "grass2", "grass3", "weed") if k in models]
@@ -192,15 +196,23 @@ def build_hills(coll, assets, lib, sight, log=print, scale=1.0):
     def slope(lo, hi, lm, up=.42):
         def g(p, n): s, l = A.nearest_s(p[:, 0], p[:, 1]); face = (s > A.TUNNEL_S - 6) & (p[:, 2] > A.RAIL_Z + 9); return (s > lo) & (s < hi) & ((np.abs(l) > lm) | face) & (n[:, 2] > up)
         return g
-    P = W.sample_surface([strip], .34 * scale, rng, lambda p, n: slope(3750, 4660, 8.5)(p, n) & sight(p, 6.), max_n=90000); FL.scatter("CutShrubs", shr, P, coll, 3, (.7, 1.5), tilt=.12); P2 = W.sample_surface([strip], .12 * scale, rng, lambda p, n: slope(3800, 4660, 17)(p, n) & sight(p, 6.), max_n=30000); FL.scatter("CutBushes", lib["shrub"], P2, coll, 4, (.5, 1.2), tilt=.1)
+    incut = lambda c: (cxy.query(c[:, :2])[0] < 48) & (np.hypot(c[:, 0], c[:, 1]) > 0)
+    P = W.sample_surface([strip], .15 * scale, rng, lambda p, n: slope(3750, 4660, 8.5)(p, n) & sight(p, 3.), max_n=90000, tri_filter=lambda c: cxy.query(c[:, :2])[0] < 90); FL.scatter("CutShrubs", shr, P, coll, 3, (.7, 1.5), tilt=.12); P2 = W.sample_surface([strip], .045 * scale, rng, lambda p, n: slope(3800, 4660, 17)(p, n) & sight(p, 6.), max_n=30000, tri_filter=lambda c: cxy.query(c[:, :2])[0] < 90); FL.scatter("CutBushes", lib["shrub"], P2, coll, 4, (.5, 1.2), tilt=.1)
     def cut(p, n):
         s, l = A.nearest_s(p[:, 0], p[:, 1]); return slope(3900, 4520, 6.6)(p, n) & ~infra.on_lattice(s, np.abs(l)) & ~((np.abs(l) > 5.6) & (np.abs(l) < 6.9))
     c7, c9 = cams["S7"], cams["S9"]; near7 = lambda c, r: np.hypot(c[:, 0] - c7[0], c[:, 1] - c7[1]) < r
-    P = W.sample_surface([strip], 5.5 * scale, rng, cut, max_n=300000); P7 = W.sample_surface([strip], 34. * scale, rng, lambda p, n: cut(p, n) & near7(p, 45.), max_n=120000, tri_filter=lambda c: near7(c, 48.)); P = np.concatenate([P, P7]) if len(P7) else P; FL.scatter("CutGrass", gra, P, coll, 5, (.8, 1.6), tilt=.12); log("  cutting grass", len(P))
+    # planted turf in the lattice cells: 2.4 m tuft rows along the contour (the lattice beams stand proud of them)
+    def turf(p, n): s, l = A.nearest_s(p[:, 0], p[:, 1]); al = np.abs(l); return (s > 3770) & (s < A.TUNNEL_S + 8) & (al > np.where(s > A.TUNNEL_S - 20, 8.7, 7.3)) & (al < 40) & (n[:, 2] > .4) & (W.natural_ground(p[:, 0], p[:, 1]) > p[:, 2] + .2) & (rng.random(len(p)) < np.where((s > 4060) | (al < 0), 1., .4) * np.clip(.55 + 1.2 * fbm(p[:, 0] / 9, p[:, 1] / 9, 0, 3, 71), .15, 1))
+    P = W.sample_surface([strip], 2.6 * scale, rng, turf, max_n=260000, tri_filter=incut); th = A.heading(A.nearest_s(P[:, 0], P[:, 1])[0]); FL.scatter("CutTurf", lib["bank"], P, coll, 9, (.55, 1.05), rot=th + rng.normal(0, .12, len(P)), tilt=.05); log("  cutting turf", len(P))
+    P = W.sample_surface([strip], 2.6 * scale, rng, cut, max_n=300000, tri_filter=incut); P7 = W.sample_surface([strip], 34. * scale, rng, lambda p, n: cut(p, n) & near7(p, 45.), max_n=120000, tri_filter=lambda c: near7(c, 48.)); P = np.concatenate([P, P7]) if len(P7) else P; FL.scatter("CutGrass", gra, P, coll, 5, (.8, 1.6), tilt=.12); log("  cutting grass", len(P))
     def face(p, n):
-        s, l = A.nearest_s(p[:, 0], p[:, 1]); return (s > A.TUNNEL_S - 6) & (s < A.TUNNEL_S + 95) & (np.abs(l) < 75) & (p[:, 2] > A.RAIL_Z + 9) & (n[:, 2] > .42) & (np.hypot(p[:, 0] - c9[0], p[:, 1] - c9[1]) > 9)
+        s, l = A.nearest_s(p[:, 0], p[:, 1]); return (s > A.TUNNEL_S - 6) & (s < A.TUNNEL_S + 95) & (np.abs(l) < 75) & (p[:, 2] > A.RAIL_Z + 9) & (n[:, 2] > .42) & (np.hypot(p[:, 0] - c9[0], p[:, 1] - c9[1]) > 1.6)
     tri = lambda c: np.abs(A.nearest_s(c[:, 0], c[:, 1])[0] - A.TUNNEL_S - 45) < 53
-    P = W.sample_surface([strip], 1.1 * scale, rng, face, max_n=16000, tri_filter=tri); FL.scatter("PortalShrubs", shr + lib["shrub"], P, coll, 7, (.6, 1.4), tilt=.12); P = W.sample_surface([strip], 5. * scale, rng, face, max_n=60000, tri_filter=tri); FL.scatter("PortalGrass", gra + lib["grass"], P, coll, 8, (.9, 1.7), tilt=.12); return models
+    P = W.sample_surface([strip], 1.1 * scale, rng, lambda p, n: face(p, n) & (np.hypot(p[:, 0] - c9[0], p[:, 1] - c9[1]) > 5) & sight(p, 1.6), max_n=16000, tri_filter=tri); FL.scatter("PortalShrubs", shr + lib["shrub"], P, coll, 7, (.6, 1.4), tilt=.12); P = W.sample_surface([strip], 8. * scale, rng, face, max_n=90000, tri_filter=tri); FL.scatter("PortalGrass", gra + lib["grass"], P, coll, 8, (.9, 1.7), tilt=.12)
+    P = W.sample_surface([strip], 3.2 * scale, rng, lambda p, n: face(p, n) & (rng.random(len(p)) < np.clip(.65 + 1.1 * fbm(p[:, 0] / 8, p[:, 1] / 8, 0, 3, 72), .25, 1)), max_n=70000, tri_filter=tri); th = A.heading(A.nearest_s(P[:, 0], P[:, 1])[0]) + np.pi / 2; FL.scatter("PortalTurf", lib["bank"], P, coll, 12, (.6, 1.25), rot=th + rng.normal(0, .3, len(P)), tilt=.06)
+    P = W.sample_surface([strip], .16 * scale, rng, lambda p, n: face(p, n) & (np.hypot(p[:, 0] - c9[0], p[:, 1] - c9[1]) > 9) & sight(p, 2.), max_n=9000, tri_filter=tri); FL.scatter("PortalBushes", lib["shrub"], P, coll, 13, (.6, 1.5), tilt=.1); log("  portal turf + bushes")
+    if fills: P = W.sample_surface(fills, 16. * scale, rng, lambda p, n: n[:, 2] > .3, max_n=4000); FL.scatter("PortalFillGrass", gra + lib["grass"], P, coll, 9, (.7, 1.3), tilt=.12); P = W.sample_surface(fills, 1.6 * scale, rng, lambda p, n: n[:, 2] > .3, max_n=400); FL.scatter("PortalFillShrub", shr, P, coll, 10, (.4, .8), tilt=.12)
+    return models
 
 
 # ------------------------------------------------------------------ S2: the field edge with the earth-god shrine

@@ -94,12 +94,12 @@ def rock_material(assets, name="Karst"):
     w = g.m("SUBTRACT", at, g.m("MULTIPLY", g.m("SUBTRACT", nrm.outputs[2], .20), 1.4)); w = g.m("ADD", w, g.m("MULTIPLY", g.m("SUBTRACT", n2, .5), 1.5))
     w = g.m("ADD", w, g.m("MULTIPLY", g.m("SUBTRACT", g.noise(P, .5, 3, .7), .5), .8))
     w = g.rng(w, .42, .60, smooth=True)
-    gr = g.mix(g.rng(g.noise(P, .20, 4, .7), .35, .65), (.012, .018, .006), (.030, .040, .012)); gr = g.mix(g.rng(n1, .48, .64), gr, (.034, .030, .013))
+    scr = g.noise(P, .55, 5, .72); gr = g.mix(g.rng(scr, .38, .62), (.005, .008, .003), (.034, .044, .013)); gr = g.mix(g.m("MULTIPLY", g.rng(n1, .50, .66), .6), gr, (.026, .023, .010))
     col = g.mix(w, gr, rock); L(col, bs.inputs["Base Color"]); bs.inputs["Roughness"].default_value = .92
     bs.inputs["Specular IOR Level"].default_value = .25
     # relief: photo normal height from the texture luminance, plus fractured joints
     lum = g.n("ShaderNodeRGBToBW"); L(rock, lum.inputs[0])
-    h = g.m("ADD", g.m("MULTIPLY", lum.outputs[0], .9), g.m("MULTIPLY", g.noise(P, .35, 5, .65, (1, 1, .4)), 1.2)); h = g.m("MULTIPLY", h, g.m("ADD", w, .25))
+    h = g.m("ADD", g.m("MULTIPLY", lum.outputs[0], .9), g.m("MULTIPLY", g.noise(P, .35, 5, .65, (1, 1, .4)), 1.2)); h = g.m("ADD", g.m("MULTIPLY", h, g.m("ADD", w, .1)), g.m("MULTIPLY", g.m("MULTIPLY", scr, 2.4), g.m("SUBTRACT", 1., w)))      # rock relief on the walls, scrub relief elsewhere
     L(g.bump(h, 1.1), bs.inputs["Normal"])
     return m
 

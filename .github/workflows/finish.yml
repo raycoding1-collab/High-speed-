@@ -164,9 +164,9 @@ jobs:
           mkdir -p out
           Q=${{ inputs.quality }}
           python tools/encode.py --frames frames --first 1 --last ${{ inputs.last }} --grain ${{ inputs.grain }} \
-            --audio build/audio.wav --out out/cr450_${Q}.mp4 --ig out/cr450_${Q}_instagram.mp4 \
-            --yt4k out/cr450_${Q}_youtube_4k.mp4 --report out/report_${Q}.json ${GRADE_FILE:+--grade "$GRADE_FILE"}
-          cat out/report_${Q}.json >> "$GITHUB_STEP_SUMMARY"
+            --audio build/audio.wav --out out/cr450_v4_${Q}.mp4 --ig out/cr450_v4_${Q}_instagram.mp4 \
+            --yt4k out/cr450_v4_${Q}_youtube_4k.mp4 --report out/report_v4_${Q}.json ${GRADE_FILE:+--grade "$GRADE_FILE"}
+          cat out/report_v4_${Q}.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: film-${{ inputs.quality }}

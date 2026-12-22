@@ -105,47 +105,33 @@ def simulate(shot, f0, f1, n_leaves=500, n_dust=3200, region=(70, 7.5), seed=3, 
 
 
 def build_particles(name, coll, traj, kinds, f0, mats, cam=None):
-    """Leaves (tumbling 6-14 cm chips) and dust puffs (camera-facing soft billboards that grow from
+    """Leaves (tumbling, folded, 4-9 cm) and dust puffs (camera-facing soft billboards that grow from
     invisible specks to 0.6-1.6 m once the slipstream has lifted them), animated by absolute shape keys."""
     rng = np.random.default_rng(1)
-    n = traj.shape[1]
-    leaf = kinds == 0
-    size = np.where(leaf, rng.uniform(0.06, 0.14, n), rng.uniform(0.22, 0.50, n))
-    rot = rng.uniform(0, 2 * np.pi, (n, 3))
-    corners = np.array([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], float)
-    asp = np.where(leaf, 0.55, 1.0)
+    n = traj.shape[1]; nl = int((kinds == 0).sum()); nd = n - nl           # simulate() lists the leaves first
+    size = np.where(kinds == 0, .026 * rng.lognormal(0, .28, n), rng.uniform(0.35, 0.80, n))      # half length: leaves 4-9 cm
+    if cam is not None: size = np.where((kinds == 0) & (np.linalg.norm(traj - cam, axis=2).min(0) < .9), 0., size)      # none across the lens
+    rot = rng.uniform(0, 2 * np.pi, (n, 3)); spin = rng.uniform(.7, 1.6, (n, 2)) * rng.choice([-1, 1], (n, 2))
+    # a real leaf: two blades folded along the midrib, curling at the tip (no alpha card, no disc)
+    LF = np.array([[-1, 0, 0], [-.20, .44, .15], [-.20, -.44, .15], [.42, .33, .10], [.42, -.33, .10], [1, 0, .14]]); wd = rng.uniform(.75, 1.25, n)
+    corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]], float)
     p0 = traj[0]
 
     def quads(P, k):
-        disp = np.linalg.norm(P - p0, axis=1)
-        grow = np.where(leaf, 1.0, 0.03 + 0.97 * np.clip(disp / 2.5, 0, 1) * (1 + 0.8 * np.clip((disp - 2.5) / 8, 0, 1)))
-        sz = size * grow
-        V = np.zeros((n * 4, 3))
-        if cam is not None:
-            d = cam[None, :] - P; d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-9
-            ux = np.cross(d, np.array([0, 0, 1.0])); ux /= np.linalg.norm(ux, axis=1, keepdims=True) + 1e-9
-            uy = np.cross(ux, d)
-        for i in range(4):
-            cx = corners[i, 0] * sz; cy = corners[i, 1] * sz * asp
-            # leaves tumble (spin grows with travelled distance); dust faces the camera
-            a = rot[:, 0] + disp * 1.7; b = rot[:, 1] + disp * 1.1
-            lx = cx * np.cos(a) - cy * np.sin(a); ly = cx * np.sin(a) + cy * np.cos(a)
-            lz = ly * np.sin(b); ly2 = ly * np.cos(b)
-            leafv = np.stack([lx, ly2, lz], -1)
-            if cam is not None:
-                dustv = ux * cx[:, None] + uy * cy[:, None]
-            else:
-                dustv = leafv
-            V[i::4] = P + np.where(leaf[:, None], leafv, dustv)
-        return V
-    faces = [(4 * i, 4 * i + 1, 4 * i + 2, 4 * i + 3) for i in range(n)]
-    uvs = np.tile(np.array([(0, 0), (1, 0), (1, 1), (0, 1)], float), (n, 1))
+        disp = np.linalg.norm(P - p0, axis=1); a = rot[:nl, 0] + disp[:nl] * 1.7 * spin[:nl, 0]; b = rot[:nl, 1] * (disp[:nl] > .03) + disp[:nl] * 1.1 * spin[:nl, 1]
+        sz = size[:nl, None]; x = LF[:, 0] * sz; y = LF[:, 1] * sz * wd[:nl, None]; z = LF[:, 2] * sz; ca, sa, cb, sb = np.cos(a)[:, None], np.sin(a)[:, None], np.cos(b)[:, None], np.sin(b)[:, None]
+        y, z = y * cb - z * sb, y * sb + z * cb; V1 = P[:nl, None] + np.stack([x * ca - y * sa, x * sa + y * ca, z], -1)
+        D = P[nl:]; dd = disp[nl:]; grow = 0.03 + 0.97 * np.clip(dd / 2.5, 0, 1) * (1 + 0.8 * np.clip((dd - 2.5) / 8, 0, 1)); d = (cam[None] if cam is not None else D + [1., 0, 0]) - D; d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-9
+        ux = np.cross(d, [0, 0, 1.]); ux /= np.linalg.norm(ux, axis=1, keepdims=True) + 1e-9; uy = np.cross(ux, d); g = (size[nl:] * grow)[:, None, None]
+        V2 = D[:, None] + (ux[:, None] * corners[None, :, 0:1] + uy[:, None] * corners[None, :, 1:2]) * g; return np.concatenate([V1.reshape(-1, 3), V2.reshape(-1, 3)])
+    faces = [f for i in range(nl) for f in ((6 * i, 6 * i + 2, 6 * i + 4, 6 * i + 5), (6 * i, 6 * i + 5, 6 * i + 3, 6 * i + 1))] + [tuple(6 * nl + 4 * i + q for q in range(4)) for i in range(nd)]
+    uvs = np.tile(np.array([(0, 0), (1, 0), (1, 1), (0, 1)], float), (2 * nl + nd, 1)); fk = np.concatenate([np.zeros(2 * nl, np.int32), np.ones(nd, np.int32)])
     ob = new_mesh_object(name, quads(traj[0], 0), faces, coll, uvs=uvs, smooth=False)
     me = ob.data
     me.materials.append(mats["leaf"]); me.materials.append(mats["dust"])
-    me.polygons.foreach_set("material_index", kinds.astype(np.int32))
+    me.polygons.foreach_set("material_index", fk)
     lid = me.attributes.new("lid", "FLOAT", "FACE")              # stable per-leaf colour (no per-frame flicker)
-    lid.data.foreach_set("value", rng.random(n).astype(np.float32))
+    r = rng.random(nl); lid.data.foreach_set("value", np.concatenate([np.repeat(r, 2), np.zeros(nd)]).astype(np.float32))
     ob.shape_key_add(name="Basis", from_mix=False)
     me.shape_keys.use_relative = False
     for k in range(len(traj)):
@@ -165,24 +151,14 @@ def particle_materials():
         nt = leaf.node_tree; p = nt.nodes["Principled BSDF"]; L = nt.links.new
         # dry leaves and a few green ones, colour fixed per leaf (face attribute 'lid')
         ramp = nt.nodes.new("ShaderNodeValToRGB")
-        ramp.color_ramp.elements[0].color = (0.13, 0.07, 0.025, 1); ramp.color_ramp.elements[1].color = (0.24, 0.14, 0.045, 1)
-        ramp.color_ramp.elements.new(0.45).color = (0.19, 0.11, 0.035, 1)
-        ramp.color_ramp.elements.new(0.85).color = (0.08, 0.10, 0.03, 1)
+        ramp.color_ramp.elements[0].color = (0.17, 0.075, 0.022, 1); ramp.color_ramp.elements[1].color = (0.34, 0.21, 0.055, 1)
+        ramp.color_ramp.elements.new(0.45).color = (0.27, 0.145, 0.04, 1)
+        ramp.color_ramp.elements.new(0.85).color = (0.13, 0.14, 0.04, 1)
         at = nt.nodes.new("ShaderNodeAttribute"); at.attribute_name = "lid"
         L(at.outputs["Fac"], ramp.inputs[0])
         L(ramp.outputs[0], p.inputs["Base Color"]); p.inputs["Roughness"].default_value = 0.7
         p.inputs["Subsurface Weight"].default_value = 0.15
-        # leaf outline instead of a rectangle: |2x|^1.6 + |2y|^2 < 1 on the quad UVs (pointed tips)
-        uv = nt.nodes.new("ShaderNodeUVMap"); sp = nt.nodes.new("ShaderNodeSeparateXYZ"); L(uv.outputs[0], sp.inputs[0])
-        def term(sock, pw):
-            a = nt.nodes.new("ShaderNodeMath"); a.operation = "SUBTRACT"; L(sock, a.inputs[0]); a.inputs[1].default_value = 0.5
-            b = nt.nodes.new("ShaderNodeMath"); b.operation = "ABSOLUTE"; L(a.outputs[0], b.inputs[0])
-            c = nt.nodes.new("ShaderNodeMath"); c.operation = "MULTIPLY"; L(b.outputs[0], c.inputs[0]); c.inputs[1].default_value = 2.0
-            d = nt.nodes.new("ShaderNodeMath"); d.operation = "POWER"; L(c.outputs[0], d.inputs[0]); d.inputs[1].default_value = pw
-            return d.outputs[0]
-        sm = nt.nodes.new("ShaderNodeMath"); sm.operation = "ADD"; L(term(sp.outputs["X"], 1.6), sm.inputs[0]); L(term(sp.outputs["Y"], 2.0), sm.inputs[1])
-        inside = nt.nodes.new("ShaderNodeMath"); inside.operation = "LESS_THAN"; L(sm.outputs[0], inside.inputs[0]); inside.inputs[1].default_value = 1.0
-        L(inside.outputs[0], p.inputs["Alpha"])
+        t_ = nt.nodes.new("ShaderNodeBsdfTranslucent"); L(ramp.outputs[0], t_.inputs[0]); mx = nt.nodes.new("ShaderNodeMixShader"); mx.inputs[0].default_value = .35; L(p.outputs[0], mx.inputs[1]); L(t_.outputs[0], mx.inputs[2]); L(mx.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
     dust = bpy.data.materials.get("WakeDust")
     if dust is None:
         dust = bpy.data.materials.new("WakeDust"); dust.use_nodes = True
@@ -199,9 +175,9 @@ def particle_materials():
         e = nt.nodes.new("ShaderNodeMath"); e.operation = "EXPONENT"; L(g.outputs[0], e.inputs[0])
         fade = nt.nodes.new("ShaderNodeAttribute"); fade.attribute_type = "OBJECT"; fade.attribute_name = "fade"
         a = nt.nodes.new("ShaderNodeMath"); a.operation = "MULTIPLY"; L(e.outputs[0], a.inputs[0]); L(fade.outputs["Fac"], a.inputs[1])
-        a2 = nt.nodes.new("ShaderNodeMath"); a2.operation = "MULTIPLY"; a2.inputs[1].default_value = 0.10; L(a.outputs[0], a2.inputs[0])
-        df = nt.nodes.new("ShaderNodeBsdfDiffuse"); df.inputs["Color"].default_value = (0.62, 0.56, 0.45, 1)
-        tl = nt.nodes.new("ShaderNodeBsdfTranslucent"); tl.inputs["Color"].default_value = (0.62, 0.56, 0.45, 1)
+        a2 = nt.nodes.new("ShaderNodeMath"); a2.operation = "MULTIPLY"; a2.inputs[1].default_value = 0.030; L(a.outputs[0], a2.inputs[0])
+        df = nt.nodes.new("ShaderNodeBsdfDiffuse"); df.inputs["Color"].default_value = (0.50, 0.47, 0.42, 1)
+        tl = nt.nodes.new("ShaderNodeBsdfTranslucent"); tl.inputs["Color"].default_value = (0.50, 0.47, 0.42, 1)
         mx0 = nt.nodes.new("ShaderNodeMixShader"); mx0.inputs[0].default_value = 0.4; L(df.outputs[0], mx0.inputs[1]); L(tl.outputs[0], mx0.inputs[2])
         tr = nt.nodes.new("ShaderNodeBsdfTransparent")
         mx = nt.nodes.new("ShaderNodeMixShader"); L(a2.outputs[0], mx.inputs[0]); L(tr.outputs[0], mx.inputs[1]); L(mx0.outputs[0], mx.inputs[2])
@@ -215,11 +191,11 @@ def build_wake_effects(coll, ground_fn):
     out = []
     for sh, f0, f1 in SH.timeline(SH.build_shots()):
         if sh.name.startswith("S7"):
-            traj, kinds = simulate(sh, f0, f1, 900, 800, (60, 6.5), 3, ground_fn)
+            traj, kinds = simulate(sh, f0, f1, 2600, 160, (60, 6.5), 3, ground_fn)
         elif sh.name.startswith("S9"):
-            traj, kinds = simulate(sh, f0, f1, 500, 500, (55, 6.0), 5, ground_fn)
+            traj, kinds = simulate(sh, f0, f1, 1600, 0, (55, 6.0), 5, ground_fn)
         elif sh.name.startswith("SX"):
-            traj, kinds = simulate(sh, f0, f1, 700, 600, (60, 6.5), 7, ground_fn)
+            traj, kinds = simulate(sh, f0, f1, 2400, 0, (60, 6.5), 7, ground_fn)
         else:
             continue
         ob = build_particles(f"Wake_{sh.name}", coll, traj, kinds, f0, mats, cam=np.asarray(sh.cam_fn(0.0)))

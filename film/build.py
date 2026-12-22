@@ -177,10 +177,10 @@ def _fcurves(action):
 # exposure per shot (stops), like a camera operator opening up for shots inside the shaded cutting
 SKY_SUN = (0.6383, 7.27)                       # table_mountain_2_puresky: sun disc u, elevation (measured at 8k)
 # per-shot sun azimuth (compass deg): view azimuth -/+ 35-55 deg -> three-quarter back light (others: 260.3)
-SUN_AZ = {"S1": 318.4, "S2": 231.9, "S4": 317.9}   # S3 tested both ways: lit from the north the massif forest turned whitish   # tested: back light washes the long lenses out
+SUN_AZ = {"S1": 240.0, "S2": 231.9, "S4": 96.0, "S8": 140.0}   # S3 tested both ways: lit from the north the massif forest turned whitish   # tested: back light washes the long lenses out
 # through km of haze (S4/S8) and whitens the far massif (S3): those get side-back / side light, S8 keeps the real sun
 SUN_LIFT = {"S1": 3., "S2": 2., "S3": 3., "S4": 3., "S8": 3., "S9": 3.}
-SHOT_EXPOSURE = {"S1": 0.45, "S2": 0.4, "S3": 0.4, "S4": 0.4, "S5": 0.4, "S6": -1.9, "S7": 0.4, "S8": 0.4, "S9": 0.1, "SX": 0.6}   # v3 look pass: S5 console crush, SX readable ending   # S9: fully sunlit top-down view (+0.6 bleached the grass to sand)
+SHOT_EXPOSURE = {"S1": 0.3, "S2": 0.4, "S3": 0.4, "S4": -0.1, "S5": 0.4, "S6": -1.9, "S7": 0.4, "S8": -0.25, "S9": -0.25, "SX": 0.45}   # v3 look pass: S5 console crush, SX readable ending   # S9: fully sunlit top-down view (+0.6 bleached the grass to sand)
 
 
 def key_shutter(scene, shots, t_fast=1.0 / 2000.0):
@@ -242,7 +242,7 @@ def key_shot_exposure(scene, shots):
                     kp.interpolation = "CONSTANT"
 
 
-FOCUS = {"S1": 760.0, "S2": 45.0, "S3": "Car3", "S4": "Car4", "S5": 120.0, "S6": 9.5, "S7": 4.2, "S8": "Car1", "S9": 60.0, "SX": 80.0}
+FOCUS = {"S1": 760.0, "S2": 45.0, "S3": "Car3", "S4": "nose", "S5": 120.0, "S6": 9.5, "S7": 4.2, "S8": "nose", "S9": 60.0, "SX": 80.0}
 
 
 def make_cameras(scene, shots, res):
@@ -296,10 +296,17 @@ def make_cameras(scene, shots, res):
             for k in range(3):
                 bl.set_keys(ob, "location", k, fr, locs[:, k]); bl.set_keys(ob, "rotation_euler", k, fr, rots[:, k])
             ob.location = tuple(locs[0])
+        if sh.lens_fn:
+            for f in range(f0, f1 + 2): cd.lens = sh.lens_fn(sh.sim((f - f0) / SH.FPS)); cd.keyframe_insert("lens", frame=f)
         if sh.fstop:
             cd.dof.use_dof = True; cd.dof.aperture_fstop = sh.fstop
             foc = FOCUS.get(sh.name[:2], 50.0)
-            if isinstance(foc, str):
+            if foc == "nose":                                     # focus puller on the nose: keyed distance to 3 m behind the tip
+                ff = np.arange(f0, f1 + 2, dtype=np.float32); dd = []
+                for f in ff:
+                    t = sh.sim((f - f0) / SH.FPS); q = A.frame(np.array([sh.s_head(t) - 3.0]), A.track_offset())[0][0] + np.array([0, 0, 1.7]); dd.append(float(np.linalg.norm(np.asarray(sh.cam_fn(t)) - q)))
+                for f, d in zip(ff, dd): cd.dof.focus_distance = d; cd.dof.keyframe_insert("focus_distance", frame=float(f))
+            elif isinstance(foc, str):
                 cd.dof.focus_object = bpy.data.objects[foc]       # focus puller follows the lead car
             else:
                 cd.dof.focus_distance = foc
@@ -320,8 +327,8 @@ def _train_aim(sh, t):
         w = np.clip((sh.s_head(t) - (1650 + 26 * t) + 60) / 120, 0, 1)
         return ahead * (1 - w) + nose * w
     if sh.name.startswith("S4"):
-        along = 105 - 13 * t                                  # operator keeps the front half framed as it draws ahead
-        return A.frame(np.array([sh.s_head(t) - along]), off)[0][0] + np.array([0, 0, 2.0])
+        along = 9.0 - 4.5 * float(np.clip(t / 9.0, 0, 1))       # locked on the nose, a little lead room as it fills the frame
+        return A.frame(np.array([sh.s_head(t) - along]), off)[0][0] + np.array([0, 0, 1.75])
     return A.frame(np.array([sh.s_head(t)]), off)[0][0]
 
 
@@ -375,7 +382,7 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
     infra.build_viaduct(ci, tex)
     infra.build_piers(ci, tex, lambda x, y: float(W.natural_ground(np.array([x]), np.array([y]))[0]))
     infra.build_track(ci, tex, A.S_MIN + 20, A.TUNNEL_S + 280)
-    infra.build_noise_barriers(ci, 2350.0, 3150.0)
+    infra.build_noise_barriers(ci, 3260.0, 3500.0)       # clear of the S4 and S8 nose shots
     ocs = infra.build_ocs(ci, A.S_MIN + 30, A.TUNNEL_S + 270)
     build_tunnel(ci, tex)
     infra.build_furniture(ci, lambda x, y: float(W.natural_ground(np.array([x]), np.array([y]))[0]))
@@ -402,6 +409,9 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
     shots = SH.build_shots()
     animate(sc, res, ocs, shots)
     key_grass_wake(shots)
+    from . import specs as _S
+    cl = bpy.data.lights.new("CabFill", "AREA"); cl.shape = "RECTANGLE"; cl.size, cl.size_y = 1.5, .8; cl.energy = 60.0; cl.color = (.86, .93, 1.0)
+    co_ = bpy.data.objects.new("CabFill", cl); sc.collection.objects.link(co_); co_.parent = bpy.data.objects["Car1"]; co_.location = (_S.END_FRONT_BOGIE_X + _S.TRUCK_CENTRES / 2 - 6.15, 0, 3.35); co_.visible_camera = co_.visible_glossy = False      # sky light bounced round the cab
     make_cameras(sc, shots, res)
     key_shot_exposure(sc, shots)
     key_shutter(sc, shots)
@@ -450,6 +460,7 @@ def build_tunnel(coll, tex):
     th = A.heading(s_v)
     co[front, 0] += np.cos(th[front]) * shift[front]; co[front, 1] += np.sin(th[front]) * shift[front]
     me.vertices.foreach_set("co", co.ravel()); me.update()
+    wing_walls(coll, con, R + .7)
     # (v3) portal dressing for the finale: granite name plaque on the hood crown (gold characters), a concrete
     # collar band along the oblique edge, and the row of wall lamps every 25 m fading into the dark
     from .trainparts import box, setmat
@@ -487,6 +498,29 @@ def build_tunnel(coll, tex):
         p = infra._frames_flat(np.array([s]))[0][0]
         lo.location = (p[0], p[1], p[2] + 5.5)
     return o
+
+
+def wing_walls(coll, con, Ro):
+    """Retaining walls either side of the oblique hood (top follows the 1:1 hillside), and earth filled in behind the hood."""
+    S = A.TUNNEL_S; ss = np.arange(S - 19.0, S + 1.5, .5); O, T, N, U = infra._frames_flat(ss); z0 = A.RAIL_Z - .9 + 1.2; bot = A.RAIL_Z - 1.6
+    fill = []
+    for sd in (-1, 1):
+        zt = np.array([W.ground(np.array([o[0] + n[0] * sd * 8.3]), np.array([o[1] + n[1] * sd * 8.3]))[0] for o, n in zip(O, N)]); top = np.maximum(zt + .28, A.RAIL_Z - .3); V, F = [], []
+        for i in range(len(ss)):
+            for lat, z in ((7.05, bot), (7.05, top[i]), (7.0, top[i]), (7.0, top[i] + .16), (8.05, top[i] + .16), (8.05, top[i] - .7)): q = O[i] + N[i] * sd * lat; V.append((q[0], q[1], z))
+        for i in range(len(ss) - 1):
+            for k in range(5): a = i * 6 + k; f = (a, a + 1, a + 7, a + 6); F.append(f if sd < 0 else f[::-1])
+        for i in (0, len(ss) - 1): F.append(tuple(range(i * 6, i * 6 + 6)))
+        ob = W.new_mesh_object(f"WingWall{sd:+d}", np.array(V), F, coll, smooth=False); ob.data.materials.append(con); ob.data.uv_layers.new(name="UVMap"); uv = [(ss[v // 6], V[v][2]) for f in F for v in f]; ob.data.uv_layers[0].data.foreach_set("uv", np.array(uv, np.float32).ravel())
+        V, F = [], []                                              # backfill between the hillside and the round shoulder of the hood
+        for i in range(len(ss)):
+            z = zt[i]; h = z - (A.RAIL_Z - .9); s_front = S - 10 + float(np.clip(10 - h * .75, 0, 10)); li = math.sqrt(max(Ro ** 2 - (z - z0) ** 2, 0.)) if z > z0 else Ro
+            if ss[i] < s_front + .2: li = 7.6
+            for lat, dz in ((8.6, .05), (8.0, .02), ((8 + li) / 2, -.05), (li - .25, -.12)): q = O[i] + N[i] * sd * lat; V.append((q[0], q[1], z + dz))
+        for i in range(len(ss) - 1):
+            for k in range(3): a = i * 4 + k; f = (a, a + 1, a + 5, a + 4); F.append(f if sd > 0 else f[::-1])
+        ob = W.new_mesh_object(f"PortalFill{sd:+d}", np.array(V), F, coll, smooth=True); fill.append(ob)
+    return fill
 
 
 def _sightline_mask(p, clear=9.0):

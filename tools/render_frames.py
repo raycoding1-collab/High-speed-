@@ -42,43 +42,6 @@ def png_complete(path):
         return False
 
 
-# (v3) per-shot vegetation visibility: instances a shot cannot see are not loaded into the render (each costs
-# ~15-20 KB). The wide valley shots (S1/S3/S4/S8) were near the 16 GB of a GitHub runner with all 424k instances
-# loaded; runners went into swap thrash at the S3 frames and were lost. Names are prefixes of instancer objects.
-HIDE_BY_SHOT = {
-    "S1": ("VegCuttingGrass", "VegPortal", "VegRice", "VegS2Stubble", "VegS2Bund"),
-    "S2": ("VegCuttingGrass", "VegPortal"),
-    "S3": ("VegCuttingGrass", "VegPortal", "VegRice", "VegS2Stubble", "VegS2Bund"),
-    "S4": ("VegCuttingGrass", "VegPortal", "VegRice", "VegS2Stubble", "VegS2Bund"),
-    "S5": ("VegRice", "VegS2Stubble", "VegS2Bund"),
-    "S6": ("VegRice", "VegS2Stubble", "VegS2Bund", "VegPortal"),
-    "S7": ("VegRice", "VegS2Stubble", "VegS2Bund"),
-    "S8": ("VegCuttingGrass", "VegPortal", "VegRice", "VegS2Stubble", "VegS2Bund"),
-    "S9": ("VegRice", "VegS2Stubble", "VegS2Bund"),
-    "SX": ("VegRice", "VegS2Stubble", "VegS2Bund"),
-}
-
-
-def apply_shot_visibility(bpy, cam_name):
-    key = cam_name[4:6] if cam_name and cam_name.startswith("CAM_") else None
-    hide = () if os.environ.get("RENDER_NO_HIDE") else HIDE_BY_SHOT.get(key, ())
-    n = 0
-    for ob in bpy.data.objects:
-        if ob.name.startswith("Veg"):
-            h = ob.name.startswith(hide)
-            if ob.hide_render != h:
-                ob.hide_render = h
-            n += h
-            # no per-instance object motion blur on plants: wind sway over a 1/48 s shutter is invisible, but the
-            # motion steps of 400k instances multiply the render's geometry memory (camera blur still applies)
-            if not os.environ.get("RENDER_VEG_MB"):
-                try:
-                    ob.cycles.use_motion_blur = False
-                except Exception:
-                    pass
-    return n
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--blend", required=True); ap.add_argument("--out", required=True)
@@ -102,6 +65,8 @@ def main():
         return fresh_loop(a, t_start)
     import bpy
     import addon_utils
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    from film import cull
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
     addon_utils.enable("cycles", default_set=True)
     sc = bpy.context.scene
@@ -142,10 +107,8 @@ def main():
             if m.frame <= f:
                 cam = m.camera
         sc.camera = cam
-        nh = apply_shot_visibility(bpy, cam.name if cam else None)
-        if nh:
-            print(f"[render] {cam.name}: {nh} vegetation instancers not loaded (not visible in this shot)", flush=True)
         sc.frame_set(f)
+        n0, n1 = cull.cull(sc, f)                       # (v4) plants this frame cannot see are not loaded (film/cull.py)
         dst = os.path.join(a.out, f"frame_{f:05d}.png")
         tmp = os.path.join(a.out, f".tmp_{f:05d}.png")
         sc.render.filepath = tmp
