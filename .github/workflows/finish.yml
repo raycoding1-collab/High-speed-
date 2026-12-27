@@ -25,6 +25,9 @@ on:
         description: "collect + encode + commit"
         type: boolean
         default: false
+      stills:
+        description: "comma list of frames saved as JPEG (with the render times) to output/v4_check, to look at a running or finished render"
+        default: ""
       last:
         description: "last frame of the film (v3: 1720, v4: 1823)"
         default: "1823"
@@ -184,5 +187,46 @@ jobs:
           cp out/report_*.json output/
           git add output
           git commit -m "Rendered film (${{ inputs.quality }}) from runs ${{ inputs.frame_runs }} ${{ github.run_id }}" || exit 0
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+  stills:
+    if: ${{ inputs.stills != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the frames, write JPEGs and a table of render times
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STILLS: ${{ inputs.stills }}
+          RUNS: ${{ inputs.frame_runs }}
+        run: |
+          pip install -q pillow==13.0.0
+          for r in $RUNS; do gh run download "$r" -R "${{ github.repository }}" -p 'frames-*' -D "dl/$r" || echo "run $r: no frames"; done
+          python - <<'PY'
+          import glob, json, os
+          from PIL import Image
+          want = [int(x) for x in os.environ["STILLS"].split(",") if x.strip()]
+          out = "output/v4_check"; os.makedirs(out, exist_ok=True)
+          files = {}
+          for r in os.environ["RUNS"].split():
+              for f in glob.glob(f"dl/{r}/**/frame_*.png", recursive=True):
+                  files.setdefault(int(os.path.basename(f)[6:11]), f)
+          for f in want:
+              if f in files:
+                  Image.open(files[f]).convert("RGB").save(f"{out}/frame_{f:05d}.jpg", quality=86)
+          t = {}
+          for f in glob.glob("dl/**/timing_*.json", recursive=True):
+              d = json.load(open(f)); t.update({int(a): round(b, 1) for a, b in zip(d["frames"], d["seconds"])})
+          json.dump(dict(frames_present=len(files), missing=[f for f in range(1, int("${{ inputs.last }}") + 1) if f not in files][:400],
+                         seconds={str(k): t[k] for k in sorted(t)}), open(f"{out}/status.json", "w"))
+          PY
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add output/v4_check
+          git commit -m "Check pictures from runs ${{ inputs.frame_runs }}" || exit 0
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"

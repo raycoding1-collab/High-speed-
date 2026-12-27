@@ -10,6 +10,7 @@ import os
 
 import bpy
 import numpy as np
+from scipy.spatial import cKDTree
 
 from .bl import new_mesh_object
 from .noise import fbm, perlin, ridged, smoothstep
@@ -38,11 +39,22 @@ def _lobe(H, seed, na, nz, wall=.5, slim=1.0):
     # relief: flutes and joints on the walls, hummocks on the slopes
     arc = np.maximum(r, 8)
     u = TH * 34.0
-    fl = ridged(cx * 9 + seed, cy * 9, Z / 95.0, 3, seed + 21) - .45
-    jo = perlin(cx * 24, cy * 24 + seed, Z / 34.0, seed + 31); jo = np.sign(jo) * np.abs(jo) ** .6
+    # beds of uneven thickness: every bed shifts its joints a little sideways and stands out or back, so no groove runs
+    # down the wall as one smooth ribbon (it read as a curtain behind the train in S8)
+    zb = Z + 5.0 * fbm(cx * 2.5, cy * 2.5 + seed, Z / 80.0, 2, seed + 71); e = np.cumsum(rng.uniform(2.2, 9.5, 90)); li = np.searchsorted(e, np.maximum(zb, 0))
+    f = smoothstep(0, 1.1, np.maximum(zb, 0) - np.where(li > 0, e[li - 1], -2.0))                      # 1.1 m transition: two grid rows
+    bed = lambda v: v[li - 1] * (1 - f) + v[li] * f
+    sh = bed(rng.normal(0, .030, 92)) + .05 * fbm(cx * 6, cy * 6 + seed, Z / 11.0, 3, seed + 81); c2, s2 = np.cos(TH + sh), np.sin(TH + sh)
+    fl = ridged(c2 * 9 + seed, s2 * 9, Z / 48.0, 3, seed + 21) - .45
+    jo = perlin(c2 * 24, s2 * 24 + seed, Z / 15.0, seed + 31); jo = np.sign(jo) * np.abs(jo) ** .8
     be = perlin(cx * 3, cy * 3, Z / 5.5, seed + 41)
     hum = fbm(X / 26 + seed, Y / 26, Z / 26, 4, seed + 51)
-    d = c * (3.6 * fl + 1.5 * jo + 1.3 * be) + (1 - c) * 4.6 * hum + 5.5 * fbm(X / 70, Y / 70 + seed, Z / 70, 3, seed + 61)
+    blk = fbm(X / 6.5 + seed, Y / 6.5, Z / 4.2, 4, seed + 91)
+    # broken faces: flat blocks of 3 to 7 m, each tilted a little its own way and standing out or back (joint-bounded limestone)
+    np_ = int(H * 14); pa = rng.uniform(0, 2 * np.pi, np_); pz = rng.uniform(0, H, np_); ro = .28 * H; q = np.stack([cx * ro, cy * ro, Z * 1.25 + 2.0 * blk], -1).reshape(-1, 3)
+    i = cKDTree(np.stack([np.cos(pa) * ro, np.sin(pa) * ro, pz * 1.25], -1)).query(q)[1].reshape(Z.shape)
+    du = (np.angle(np.exp(1j * (TH - pa[i])))) * ro; fc = rng.normal(0, .38, np_)[i] + np.clip(rng.normal(0, .16, np_)[i] * du + rng.normal(0, .13, np_)[i] * (Z - pz[i]), -1.2, 1.2)
+    d = c * (2.4 * fl + .8 * jo * (.5 + bed(rng.uniform(0, 1, 92))) + .8 * be + bed(rng.normal(0, .35, 92)) + 1.5 * blk + 1.25 * fc) + (1 - c) * 4.6 * hum + 5.5 * fbm(X / 70, Y / 70 + seed, Z / 70, 3, seed + 61)
     d = d * smoothstep(0, .05, T)
     X = X + cx * d + lean[0] * (1 - T) ** 1.4; Y = Y + cy * d + lean[1] * (1 - T) ** 1.4
     Z = Z + (1 - c) * 2.5 * hum * smoothstep(0, .04, T)
