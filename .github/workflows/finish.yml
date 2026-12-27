@@ -97,12 +97,12 @@ jobs:
           merge-multiple: true
       - name: Extra swap (memory headroom for the big v3 scene)
         run: |
-          sudo fallocate -l 10G /swapextra && sudo chmod 600 /swapextra && sudo mkswap /swapextra && sudo swapon /swapextra || true
+          sudo fallocate -l 16G /mnt/swapextra && sudo chmod 600 /mnt/swapextra && sudo mkswap /mnt/swapextra && sudo swapon /mnt/swapextra || true
           free -g
       - name: Render
         run: |
           nproc; lscpu | grep -E "Model name|^CPU\(s\)" || true
-          python tools/render_frames.py --blend build/scene.blend --out frames --job ${{ matrix.job }} --jobs ${{ strategy.job-total }} \
+          nice -n 10 python tools/render_frames.py --fresh --batch 1 --blend build/scene.blend --out frames --job ${{ matrix.job }} --jobs ${{ strategy.job-total }} \
             --frames "${{ inputs.render_frames }}" --deadline-min 335 --timing frames/timing_p${{ matrix.job }}.json
       - name: Timing summary
         if: always()
