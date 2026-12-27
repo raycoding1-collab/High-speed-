@@ -209,7 +209,8 @@ def key_shutter(scene, shots, t_fast=1.0 / 2000.0):
 
 # camera white balance per shot, like a DP setting the camera for the light it shoots in: the cutting shots lie
 # in shade lit by the blue morning sky (~8000 K), so they are balanced for shade instead of rendering cold navy
-SHOT_WB = {"S7": 7000.0}
+SHOT_WB = {"S7": 7000.0, "S4": 5900.0}
+SHOT_TINT = {"S4": 32.0}          # 10 = daylight; higher takes green out (warm haze over the blue sky turned the S4 sky green)
 
 
 def key_shot_exposure(scene, shots):
@@ -219,6 +220,7 @@ def key_shot_exposure(scene, shots):
         scene.view_settings.keyframe_insert("exposure", frame=f0)
         scene.view_settings.white_balance_temperature = SHOT_WB.get(sh.name[:2], 6500.0)
         scene.view_settings.keyframe_insert("white_balance_temperature", frame=f0)
+        scene.view_settings.white_balance_tint = SHOT_TINT.get(sh.name[:2], 10.0); scene.view_settings.keyframe_insert("white_balance_tint", frame=f0)
     s7 = [(sh, f0, f1) for sh, f0, f1 in SH.timeline(shots) if sh.name.startswith("S7")]
     if s7:
         sh, f0, f1 = s7[0]
@@ -242,7 +244,7 @@ def key_shot_exposure(scene, shots):
             scene.view_settings.keyframe_insert("exposure", frame=f1 - n + k)
     if scene.animation_data and scene.animation_data.action:
         for fc in _fcurves(scene.animation_data.action):
-            if fc.data_path in ("view_settings.exposure", "view_settings.white_balance_temperature"):
+            if fc.data_path in ("view_settings.exposure", "view_settings.white_balance_temperature", "view_settings.white_balance_tint"):
                 for kp in fc.keyframe_points:
                     kp.interpolation = "CONSTANT"
 

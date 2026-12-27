@@ -15,6 +15,8 @@ same as v3 up to the cutting; the tunnel at the end is gone. 1823 frames, 76 s, 
 - `flora.py`: plants grown from branch skeletons with modelled leaves (no alpha cards), three to four variants each,
   a light version for the distance.
 - `valley.py`: puts it together (hamlets, gardens, tree lines, river bamboo, hill wood, cutting planting).
+- `slope.py`: the cutting. The concrete lattice on bare soil is gone; the sides are fine meshes of weathered limestone beds,
+  spurs and gullies, overgrown with turf, ferns, shrubs and small trees.
 - `river.py`: the new ending. A river about 200 m wide with banks, bamboo, a raft and two hamlets, a haunched main bridge
   (span 100 m) and 95 distant peaks. The line crosses it and curves away to the right behind the peaks.
 
