@@ -10,6 +10,7 @@ same as v3 up to the cutting; the tunnel at the end is gone. 1823 frames, 76 s, 
 
 ## Landscape
 - `karst.py`: limestone peaks with sheer walls, ledges, talus and tree cover (integrated from a cliff field).
+  The walls are broken into uneven beds and tilted blocks; smooth flutes read as a curtain behind the train in S8.
 - `land.py`: farmland as geometry. Irregular plots cut from a warped plane, each on its own level with a raised bank;
   gaps become dirt tracks and ditches; beds, stubble, cane, orchards are instances near the cameras.
 - `flora.py`: plants grown from branch skeletons with modelled leaves (no alpha cards), three to four variants each,
@@ -34,3 +35,8 @@ same as v3 up to the cutting; the tunnel at the end is gone. 1823 frames, 76 s, 
 - `cull.py` drops plants the current frame cannot see, once per frame (stable ids keep the plant colours fixed).
 - Fog no longer counts as a light source. Reflected and scattered rays use their own length for the
   fog, so the haze is right in the water. Together: about 13 GB -> about 11 GB at 1080p with twice the plants.
+- Final render: run 52172791238 (render-film, quality final, 60 jobs, scene frozen at 62104c1). Measured before on the same
+  runners, 27 frames, one process per frame, 1080p 48 spp: 130 s (SX) to 923 s (S7), about 180 machine hours for 1823
+  frames, i.e. about 9 h on 20 runners, 12 h with a 30 % margin. Peak memory 10.5 of 16 GB, no swap.
+- If frames are missing: "re-run failed jobs" on that run, or finish-film with `scene_run` = that run and the frame list.
+  finish-film with `stills` saves chosen frames of a running render to `output/v4_check`.
