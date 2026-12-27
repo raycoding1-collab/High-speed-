@@ -209,8 +209,8 @@ def key_shutter(scene, shots, t_fast=1.0 / 2000.0):
 
 # camera white balance per shot, like a DP setting the camera for the light it shoots in: the cutting shots lie
 # in shade lit by the blue morning sky (~8000 K), so they are balanced for shade instead of rendering cold navy
-SHOT_WB = {"S7": 7000.0, "S4": 5900.0}
-SHOT_TINT = {"S4": 32.0}          # 10 = daylight; higher takes green out (warm haze over the blue sky turned the S4 sky green)
+SHOT_WB = {"S7": 7000.0, "S4": 5500.0}
+SHOT_TINT = {"S4": 18.0}          # 10 = daylight; higher takes green out (warm haze over the blue sky turned the S4 sky green)
 
 
 def key_shot_exposure(scene, shots):
