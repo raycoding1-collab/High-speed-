@@ -1,0 +1,53 @@
+{
+ "main": {
+  "file": "cr450_v4_final.mp4",
+  "size_bytes": 95939905,
+  "width": 1920,
+  "height": 1080,
+  "codec": "h264",
+  "pix_fmt": "yuv420p",
+  "color_space": "bt709",
+  "color_primaries": "bt709",
+  "color_transfer": "bt709",
+  "frames": 1823,
+  "duration_s": 75.958333,
+  "audio": true,
+  "audio_codec": "aac",
+  "bitrate": 10104477,
+  "ok": true
+ },
+ "instagram": {
+  "file": "cr450_v4_final_instagram.mp4",
+  "size_bytes": 24447842,
+  "width": 1920,
+  "height": 1080,
+  "codec": "h264",
+  "pix_fmt": "yuv420p",
+  "color_space": "bt709",
+  "color_primaries": "bt709",
+  "color_transfer": "bt709",
+  "frames": 1823,
+  "duration_s": 75.958333,
+  "audio": true,
+  "audio_codec": "aac",
+  "bitrate": 2574868,
+  "ok": true
+ },
+ "youtube_4k": {
+  "file": "cr450_v4_final_youtube_4k.mp4",
+  "size_bytes": 402114123,
+  "width": 3840,
+  "height": 2160,
+  "codec": "h264",
+  "pix_fmt": "yuv420p",
+  "color_space": "bt709",
+  "color_primaries": "bt709",
+  "color_transfer": "bt709",
+  "frames": 1823,
+  "duration_s": 75.958333,
+  "audio": true,
+  "audio_codec": "aac",
+  "bitrate": 42351021,
+  "ok": true
+ }
+}
