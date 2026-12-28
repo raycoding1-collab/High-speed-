@@ -37,8 +37,10 @@ same as v3 up to the cutting; the tunnel at the end is gone. 1823 frames, 76 s, 
 - `cull.py` drops plants the current frame cannot see, once per frame (stable ids keep the plant colours fixed).
 - Fog no longer counts as a light source. Reflected and scattered rays use their own length for the
   fog, so the haze is right in the water. Together: about 13 GB -> about 11 GB at 1080p with twice the plants.
-- Final render: run 52172791238 (render-film, quality final, 60 jobs, scene frozen at 62104c1). Measured before on the same
-  runners, 27 frames, one process per frame, 1080p 48 spp: 130 s (SX) to 923 s (S7), about 180 machine hours for 1823
-  frames, i.e. about 9 h on 20 runners, 12 h with a 30 % margin. Peak memory 10.5 of 16 GB, no swap.
-- If frames are missing: "re-run failed jobs" on that run, or finish-film with `scene_run` = that run and the frame list.
-  finish-film with `stills` saves chosen frames of a running render to `output/v4_check`.
+- Final render (1080p, 48 spp, 20 free runners, 10 h): run 52172791238 (scene 62104c1), S4 again in 52197427946 (sky fix,
+  43f51c5), the last 24 frames of slow runners in 52246298555 and 52247817112; the main run was then stopped by hand.
+  130 s (SX) to 923 s (S7) per frame, peak memory 10.5 of 16 GB, no swap.
+- Result: `output/cr450_v4_final.mp4` (1823 frames, 75.96 s, -23 LUFS), the Instagram copy, and a 4K upscale for YouTube
+  (402 MB, artifact film-final of run 52247817112, kept 30 days). Checked: no missing, frozen or popping frames.
+- finish-film with `stills` saves chosen frames of a running render to `output/v4_check`.
+- Still visibly CG: the first village (clean houses, nobody about), very smooth paint in the S7 close-up, plain dark cab in S5.
