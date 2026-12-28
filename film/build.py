@@ -210,7 +210,7 @@ def key_shutter(scene, shots, t_fast=1.0 / 2000.0):
 # camera white balance per shot, like a DP setting the camera for the light it shoots in: the cutting shots lie
 # in shade lit by the blue morning sky (~8000 K), so they are balanced for shade instead of rendering cold navy
 SHOT_WB = {"S7": 7000.0, "S4": 5500.0}
-SHOT_TINT = {"S4": 18.0}          # 10 = daylight; higher takes green out (warm haze over the blue sky turned the S4 sky green)
+SHOT_TINT = {"S4": 13.0}          # 10 = daylight; higher takes green out (warm haze over the blue sky turned the S4 sky green)
 
 
 def key_shot_exposure(scene, shots):
@@ -446,12 +446,18 @@ def build(assets, out, quality="preview", veg=True, texdir=None, only_shots=None
             ob.cycles.motion_steps = 6
         except Exception:
             pass
+    tf = bpy.data.objects.get("TerrainFar")
+    if tf is not None and tf.data.materials:
+        W.far_plain(tf.users_collection[0], tf.data.materials[0])
     from . import fog
     log("atmospheric fog in", fog.apply(sc, sun_dir, s_mist=0.0004, s_haze=0.00006, sun_col=(1.0, 0.82, 0.60)),
         "materials")   # v3: afternoon - thin ground haze, clearer mid-distance
     # (v3) per-shot sun: three-quarter back light (sun 35-55 deg off the lens axis, just outside frame) for the valley
     # shots that had it behind the camera and looked flat; S5-S7, S9, SX keep the real sun down the cutting
     W.key_sun_per_shot(sc, sun, SKY_SUN, [(f0, SUN_AZ.get(sh.name[:2]), SUN_LIFT.get(sh.name[:2], 0.)) for sh, f0, f1 in SH.timeline(shots)], 260.3)
+    az4, el4 = math.radians(SUN_AZ["S4"]), math.radians(SKY_SUN[1] + 1.0 + SUN_LIFT["S4"])
+    W.horizon_haze(sc, [(f0, 1.0 if sh.name.startswith("S4") else 0.0) for sh, f0, f1 in SH.timeline(shots)],
+                   (math.sin(az4) * math.cos(el4), math.cos(az4) * math.cos(el4), math.sin(el4)))
     sc.render.film_transparent = False
     bpy.ops.file.make_paths_relative() if False else None
     log("8-bit textures:", eight_bit_textures(texdir))

@@ -24,6 +24,8 @@ same as v3 up to the cutting; the tunnel at the end is gone. 1823 frames, 76 s, 
 ## Shots
 - S1: side light instead of back light, so the cliffs and the train catch the sun.
 - S4: new camera. Helicopter ahead of the train looking back, 330 to 165 mm: the full-nose shot the film did not have.
+  Its sky gets the same haze as the ground near the horizon and the plain goes on to the last peaks (hard green / violet
+  line and a floating peak in the first full render; S4 is rendered a second time for this).
 - S8: new camera. 800 mm from 380 m, locked on the nose. The noise barrier was moved out of S4 and S8.
 - S5: camera hood (no window reflections), a little light in the cab.
 - S7: a soft light behind the camera that only the train receives (a film crew's bounce); its near side was dull brown.

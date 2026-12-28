@@ -742,6 +742,44 @@ def key_sun_per_shot(scene, sun, hdri_sun, shot_az, default_az):
                     kp.interpolation = "CONSTANT"
 
 
+def far_plain(coll, mat, x0=-3950.0, x1=12450.0, y0=-4450.0, y1=4950.0, out=9000.0, z=-1.0):
+    """The plain beyond TerrainFar, out to the last peaks: seen through a long lens (S4) they stood behind the edge of the
+    ground with their feet cut off in the air."""
+    X = [x0 - out, x0, x1, x1 + out]; Y = [y0 - out, y0, y1, y1 + out]
+    V = [(x, y, z) for y in Y for x in X]; F = [(4 * j + i, 4 * j + i + 1, 4 * j + i + 5, 4 * j + i + 4) for j in range(3) for i in range(3) if (i, j) != (1, 1)]
+    ob = new_mesh_object("FarPlain", np.array(V, float), F, coll, smooth=False); ob.data.materials.append(mat)
+    return ob
+
+
+def horizon_haze(scene, keys, sun_dir, k=0.030, amb=(0.40, 0.41, 0.44), sun_col=(1.0, 0.82, 0.60), g=0.55):
+    """The haze of film/fog.py in front of the sky as well, camera rays only: 1 - exp(-k / sin(elevation)).  Without it a
+    long lens shows a hard line where the hazy ground ends under the clear painted sky (S4).
+    keys: (first frame, amount 0..1) per shot; at 0 the sky is unchanged.  sun_dir: the sun of the shot that uses it."""
+    nt = scene.world.node_tree; N = nt.nodes; L = nt.links.new
+    def m(op, a, b=None, clamp=False):
+        n = N.new("ShaderNodeMath"); n.operation = op; n.use_clamp = clamp
+        for i, v in enumerate((a, b)):
+            if v is None: continue
+            if isinstance(v, (int, float)): n.inputs[i].default_value = v
+            else: L(v, n.inputs[i])
+        return n.outputs[0]
+    out = [n for n in N if n.type == "OUTPUT_WORLD"][0]; src = out.inputs[0].links[0].from_socket
+    vec = N.new("ShaderNodeTexCoord").outputs["Generated"]; sp = N.new("ShaderNodeSeparateXYZ"); L(vec, sp.inputs[0])
+    f = m("SUBTRACT", 1.0, m("EXPONENT", m("DIVIDE", -k, m("MAXIMUM", sp.outputs["Z"], 0.002))))
+    amount = N.new("ShaderNodeValue"); amount.name = "HorizonHaze"
+    f = m("MULTIPLY", m("MULTIPLY", f, amount.outputs[0]), N.new("ShaderNodeLightPath").outputs["Is Camera Ray"], clamp=True)
+    dot = N.new("ShaderNodeVectorMath"); dot.operation = "DOT_PRODUCT"; L(vec, dot.inputs[0]); dot.inputs[1].default_value = tuple(sun_dir)
+    ph = m("DIVIDE", (1 - g * g) * .22, m("POWER", m("SUBTRACT", 1 + g * g, m("MULTIPLY", dot.outputs["Value"], 2 * g)), 1.5))
+    col = N.new("ShaderNodeCombineColor")
+    for i in range(3): L(m("ADD", amb[i], m("MULTIPLY", ph, sun_col[i])), col.inputs[i])
+    bg = N.new("ShaderNodeBackground"); L(col.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = 1.0
+    mix = N.new("ShaderNodeMixShader"); L(f, mix.inputs[0]); L(src, mix.inputs[1]); L(bg.outputs[0], mix.inputs[2]); L(mix.outputs[0], out.inputs[0])
+    for f0, v in keys:
+        amount.outputs[0].default_value = v; amount.outputs[0].keyframe_insert("default_value", frame=f0)
+    for fc in _fcurves(nt.animation_data.action):
+        for kp in fc.keyframe_points: kp.interpolation = "CONSTANT"
+
+
 def _fcurves(action):
     """F-curves of an action (Blender 5 layered actions keep them in channelbags)."""
     if hasattr(action, "fcurves") and len(getattr(action, "fcurves", [])):
